@@ -119,33 +119,31 @@ class FastC3Market:
         self.est_premium = est_premium.reindex(self.close.index)
         self.nav_dates = nav_dates or {}
         self.series: dict[str, pd.Series] = {}
-        self.dates_ns: dict[str, np.ndarray] = {}
         self.amt_roll: dict[str, pd.Series] = {}
-        self.amt_ns: dict[str, np.ndarray] = {}
 
         for c in self.close.columns:
             s = self.close[c].dropna()
             self.series[c] = s
-            self.dates_ns[c] = s.index.asi8
             if c in self.amount.columns:
                 sa = self.amount[c].dropna()
                 ra = sa.rolling(PIT_AVG_AMOUNT_WINDOW, min_periods=PIT_AVG_AMOUNT_WINDOW).mean()
                 self.amt_roll[c] = ra
-                self.amt_ns[c] = ra.index.asi8
 
     def slice_close(self, code: str, asof: pd.Timestamp) -> pd.Series:
         if code not in self.series:
             return pd.Series(dtype=float)
-        idx = int(np.searchsorted(self.dates_ns[code], asof.value, side="right"))
-        return self.series[code].iloc[:idx]
+        s = self.series[code]
+        idx = int(s.index.searchsorted(pd.Timestamp(asof), side="right"))
+        return s.iloc[:idx]
 
     def avg_amount_20(self, code: str, asof: pd.Timestamp) -> float:
         if code not in self.amt_roll:
             return np.nan
-        idx = int(np.searchsorted(self.amt_ns[code], asof.value, side="right")) - 1
+        ra = self.amt_roll[code]
+        idx = int(ra.index.searchsorted(pd.Timestamp(asof), side="right")) - 1
         if idx < 0:
             return np.nan
-        val = self.amt_roll[code].iloc[idx]
+        val = ra.iloc[idx]
         return float(val) if pd.notna(val) else np.nan
 
     def resolve_bond(self, asof: pd.Timestamp) -> str:
