@@ -26,7 +26,8 @@ export const assetName = (code: string): string =>
     '510500': '中证500',
     '513500': '标普500',
     '518880': '黄金',
-    '511010': '国债',
+    '511010': '五年国债',
+    '511260': '十年国债',
   })[code] ?? code
 
 export const assetColor = (code: string): string =>
@@ -37,4 +38,5 @@ export const assetColor = (code: string): string =>
     '513500': '#1f7a5c',
     '518880': '#b7791f',
     '511010': '#8a8578',
+    '511260': '#8a8578',
   })[code] ?? '#8a8578'

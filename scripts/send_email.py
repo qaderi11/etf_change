@@ -1,20 +1,33 @@
 """Email the freshly generated weekly signal using QQ Mail SMTP over TLS."""
-import json
-import os
 import html
 import io
+import json
 import math
+import os
+import smtplib
+import ssl
 import statistics
+import sys
 from datetime import date
 from email.message import EmailMessage
 from pathlib import Path
-import smtplib
-import ssl
-import sys
 
 NAMES = {
-    "159915": "创业板", "510300": "沪深300", "510500": "中证500",
-    "513500": "标普500", "518880": "黄金", "511010": "国债",
+    "159915": "创业板",
+    "510300": "沪深300",
+    "510500": "中证500",
+    "513500": "标普500",
+    "518880": "黄金",
+    "511010": "五年国债",
+    "511260": "十年国债",
+}
+
+QDII_STATUS_LABELS = {
+    "normal": "正常",
+    "blocked_entry": "超 3% 禁新买",
+    "holding_high_prem": "持仓观察(3%~7%)",
+    "forced_exit": "超 7% 触发止盈",
+    "unavailable": "净值暂缺",
 }
 
 
@@ -66,6 +79,54 @@ def make_chart(rows):
     return output.getvalue()
 
 
+def format_email_content(signal: dict, nav: list, meta: dict) -> tuple[str, str, dict | None]:
+    """Render email subject, plain-text body, and trailing 52-week evaluation."""
+    result = evaluate(nav, meta["expected"])
+    allocations = "\n".join(
+        f"  {NAMES.get(code, code)}（{code}）：{weight:.1%}"
+        for code, weight in signal["weights"].items() if weight > 0
+    )
+
+    qdii_line = ""
+    qdii = signal.get("qdii")
+    if isinstance(qdii, dict):
+        prem = qdii.get("premium")
+        prem_str = f"{prem:+.2%}" if prem is not None else "N/A"
+        status_text = QDII_STATUS_LABELS.get(qdii.get("status", ""), qdii.get("status", "-"))
+        held_text = "是" if qdii.get("prev_held") else "否"
+        nav_note = f"，净值截止 {qdii['nav_date']}" if qdii.get("nav_date") else ""
+        qdii_line = (
+            f"\n标普500 参考溢价（T-2净值{nav_note}）：{prem_str}"
+            f"（{status_text}；此前是否持标普：{held_text}；阈值 >3% 禁新买 / >7% 持仓止盈）"
+        )
+
+    if result is None:
+        assessment = "近 52 周表现评估：数据不足 53 个周度净值点，无法评估或绘制一年曲线。"
+    else:
+        status = ["正常", "关注", "异常"][result["level"]]
+        assessment = (
+            f"近 52 周表现评估：{status}（按应用内历史指标阈值）\n"
+            f"  年化收益：{result['cagr']:.1%}（长期 {meta['expected']['cagr']:.1%}）\n"
+            f"  年化波动率：{result['vol']:.1%}（长期 {meta['expected']['vol']:.1%}）\n"
+            f"  最大回撤：{result['mdd']:.1%}（历史最大 {meta['expected']['mdd']:.1%}）\n"
+            f"  周度区间：{result['rows'][0]['date']} 至 {result['rows'][-1]['date']}（周四标签）\n"
+            "该状态仅表示指标相对历史阈值，不保证策略正确或未来表现。"
+        )
+
+    subject = f"ETF 轮动周报 (B3) | 信号日期 {signal['asof']}"
+    body = (
+        f"ETF 轮动每周信号（B3 生产版）\n\n行情截止：{signal['asof']}\n"
+        f"信号生成：{signal['generated_at']}\n"
+        f"执行节奏：每周四收盘后生成信号，次一交易日（周五）开盘执行。\n\n"
+        f"目标仓位：\n{allocations}\n\n"
+        f"信号说明：{signal['reason']}{qdii_line}\n\n"
+        f"{assessment}\n\n"
+        "查看应用：https://qaderi11.github.io/etf_change/\n\n"
+        "请核对行情截止日期；历史回测不代表未来收益。"
+    )
+    return subject, body, result
+
+
 def main() -> None:
     sender = os.environ.get("QQ_MAIL_USER", "").strip()
     password = os.environ.get("QQ_MAIL_AUTH_CODE", "").strip()
@@ -76,35 +137,12 @@ def main() -> None:
     signal = json.loads(path.read_text(encoding="utf-8"))
     nav = json.loads((path.parent / "nav.json").read_text(encoding="utf-8"))
     meta = json.loads((path.parent / "meta.json").read_text(encoding="utf-8"))
-    result = evaluate(nav, meta["expected"])
-    allocations = "\n".join(
-        f"  {NAMES.get(code, code)}（{code}）：{weight:.1%}"
-        for code, weight in signal["weights"].items() if weight > 0
-    )
+    subject, body, result = format_email_content(signal, nav, meta)
+
     message = EmailMessage()
-    message["Subject"] = f"ETF 轮动周报 | 信号日期 {signal['asof']}"
+    message["Subject"] = subject
     message["From"] = sender
     message["To"] = recipient
-    if result is None:
-        assessment = "近 52 周表现评估：数据不足 53 个周度净值点，无法评估或绘制一年曲线。"
-    else:
-        status = ["正常", "关注", "异常"][result["level"]]
-        assessment = (
-            f"近 52 周表现评估：{status}（按应用内历史指标阈值）\n"
-            f"  年化收益：{result['cagr']:.1%}（长期 {meta['expected']['cagr']:.1%}）\n"
-            f"  年化波动率：{result['vol']:.1%}（长期 {meta['expected']['vol']:.1%}）\n"
-            f"  最大回撤：{result['mdd']:.1%}（历史最大 {meta['expected']['mdd']:.1%}）\n"
-            f"  周度区间：{result['rows'][0]['date']} 至 {result['rows'][-1]['date']}（周末标签）\n"
-            "该状态仅表示指标相对历史阈值，不保证策略正确或未来表现。"
-        )
-    body = (
-        f"ETF 轮动每周信号\n\n行情截止：{signal['asof']}\n"
-        f"信号生成：{signal['generated_at']}\n\n目标仓位：\n{allocations}\n\n"
-        f"信号说明：{signal['reason']}\n\n"
-        f"{assessment}\n\n"
-        "查看应用：https://qaderi11.github.io/etf_change/\n\n"
-        "请核对行情截止日期；历史回测不代表未来收益。"
-    )
     message.set_content(body)
     if result is not None:
         chart = make_chart(result["rows"])

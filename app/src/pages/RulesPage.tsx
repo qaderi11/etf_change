@@ -16,10 +16,10 @@ export function RulesPage({ meta }: { meta: Meta }) {
             </p>
           </li>
           <li>
-            <strong>选冠军</strong>
+            <strong>选冠军与溢价门控</strong>
             <p>
-              合格资产中，取过去 252 个交易日涨幅最大的一只。若它的涨幅低于{" "}
-              {pct(p.min_trend, 0)} 趋势阈值，视为“没有趋势”，只留黄金与国债。
+              合格资产中，取过去 252 个交易日涨幅最大的一只（须 ≥ {pct(p.min_trend, 0)} 趋势阈值）。标普500
+              叠加滞后 2 日单位净值溢价门控：未持仓且溢价 &gt; 3% 禁新买并顺延，已持仓且溢价 &gt; 7% 强制止盈。
             </p>
           </li>
           <li>
@@ -30,9 +30,10 @@ export function RulesPage({ meta }: { meta: Meta }) {
             </p>
           </li>
           <li>
-            <strong>分配</strong>
+            <strong>分配与执行</strong>
             <p>
-              黄金固定 {pct(p.gold_sleeve, 0)}，其余买国债。每周最后一个交易日收盘后计算，次一交易日开盘执行。
+              黄金固定 {pct(p.gold_sleeve, 0)}，其余配置十年国债（511260 上市满 20 日后自动由五年国债 511010
+              切换）。每周四收盘后生成信号，次一交易日（周五）开盘执行。
             </p>
           </li>
         </ol>
@@ -87,7 +88,8 @@ export function RulesPage({ meta }: { meta: Meta }) {
             时优势消失。
           </li>
           <li>
-            <strong>QDII 溢价。</strong>标普500 溢价过高时买入会额外吃亏，建议溢价 &gt;3% 时暂缓。
+            <strong>QDII 溢价门控。</strong>标普500 采用滞后 2 日单位净值计算参考溢价，未持仓 &gt;3%
+            禁止新买，已持仓 &gt;7% 强制溢价止盈（实盘成交仍需关注盘中实时折溢价）。
           </li>
           <li>
             <strong>历史不代表未来。</strong>样本内年化 {pct(meta.expected.cagr, 1)}，实盘请按 8–10% 预期。
@@ -98,8 +100,7 @@ export function RulesPage({ meta }: { meta: Meta }) {
       <section className="card muted-card">
         <h2>数据</h2>
         <p className="hint">
-          行情来自腾讯财经前复权日线，每日收盘后更新。信号在每周最后一个交易日收盘后生成，页面上的
-          “信号日”即数据截止日。若自动更新失败，页面会保留上一次信号并提示数据过期。
+          行情采用腾讯财经/东方财富后复权日线与单位净值，每周四收盘后生成信号。若自动更新失败，页面会保留上一次信号并提示数据过期。
         </p>
       </section>
     </>

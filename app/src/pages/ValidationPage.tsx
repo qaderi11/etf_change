@@ -80,7 +80,7 @@ export function ValidationPage({ meta }: { meta: Meta }) {
             </thead>
             <tbody>
               {v.frequency.map((r) => (
-                <tr key={r.freq} className={r.freq === '周' ? 'hl' : ''}>
+                <tr key={r.freq} className={r.freq.startsWith('周') ? 'hl' : ''}>
                   <td>{r.freq}</td>
                   <td className="r">{pct(r.cagr, 1)}</td>
                   <td className="r">{r.sharpe.toFixed(2)}</td>
@@ -102,7 +102,7 @@ export function ValidationPage({ meta }: { meta: Meta }) {
           <li>样本 2015–2026，只有一轮完整的 A 股牛熊，统计功效有限。</li>
           <li>参数网格与显著性检验基于月频版本；周频完成了起点与频率对比。</li>
           <li>标普500 通过 QDII 交易，存在溢价与限购风险。</li>
-          <li>回测用的是 ETF 前复权价格，实盘成交价与净值会有差异。</li>
+          <li>回测用的是 ETF 后复权价格，实盘成交价与净值会有差异。</li>
         </ul>
         <p className="hint">{v.note}</p>
       </section>

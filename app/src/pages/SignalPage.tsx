@@ -2,9 +2,25 @@ import { Chip } from '../components/StatCard'
 import { assetColor, assetName, cnDate, pct, signedPct } from '../lib/format'
 import type { Latest, Meta } from '../lib/types'
 
+const qdiiBadge = (status: string): { text: string; level: 'good' | 'warn' | 'bad' | 'neutral' } => {
+  switch (status) {
+    case 'blocked_entry':
+      return { text: '触发>3%禁新买', level: 'warn' }
+    case 'holding_high_prem':
+      return { text: '持仓观察(3%~7%)', level: 'warn' }
+    case 'forced_exit':
+      return { text: '触发>7%止盈', level: 'bad' }
+    case 'unavailable':
+      return { text: '净值暂缺', level: 'neutral' }
+    default:
+      return { text: '正常', level: 'good' }
+  }
+}
+
 export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
   const entries = Object.entries(latest.weights).sort((a, b) => b[1] - a[1])
   const staleDays = Math.floor((Date.now() - new Date(`${latest.asof}T15:00:00+08:00`).getTime()) / 86400000)
+  const qdiiMeta = latest.qdii ? qdiiBadge(latest.qdii.status) : null
 
   return (
     <>
@@ -97,6 +113,15 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
           A 股资产看沪深300 的 200 日线；标普500 看自己的 200 日线。冠军 12M 涨幅需 ≥
           {(meta.params.min_trend * 100).toFixed(0)}%，否则不参与轮动。
         </p>
+        {latest.qdii && qdiiMeta && (
+          <p className="hint">
+            标普500 参考溢价（T-2净值{latest.qdii.nav_date ? ` · ${latest.qdii.nav_date}` : ''}）：
+            <strong>
+              {latest.qdii.premium != null ? signedPct(latest.qdii.premium, 2) : 'N/A'}
+            </strong>{' '}
+            <Chip text={qdiiMeta.text} level={qdiiMeta.level} />（未持仓 &gt;3% 禁新买，已持仓 &gt;7% 止盈）
+          </p>
+        )}
       </section>
 
       <section className="meta-strip">
@@ -106,11 +131,11 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
         </div>
         <div>
           <span>下次更新</span>
-          <strong>每周五收盘后</strong>
+          <strong>每周四收盘后</strong>
         </div>
         <div>
           <span>频率</span>
-          <strong>每周 · 无缓冲带</strong>
+          <strong>每周四 · 无缓冲带</strong>
         </div>
       </section>
 

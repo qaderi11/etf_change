@@ -90,7 +90,7 @@ export function HistoryPage({
           ))}
         </div>
         <NavChart data={chartData} stepMonths={range.step} />
-        <p className="hint">对比基准：标普500 ETF（513500）、沪深300 ETF（510300）前复权价格；区间起点均归零。</p>
+        <p className="hint">对比基准：标普500 ETF（513500）、沪深300 ETF（510300）后复权价格；区间起点均归零。</p>
       </section>
 
       <section className="card">
@@ -121,7 +121,7 @@ export function HistoryPage({
             <tbody>
               {recent.map((r) => {
                 const eq = Object.entries(r.weights)
-                  .filter(([c]) => !['511010', '518880'].includes(c))
+                  .filter(([c]) => !['511010', '511260', '518880'].includes(c))
                   .reduce((a, [, w]) => a + w, 0)
                 return (
                   <tr key={r.date}>

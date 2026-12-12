@@ -16,6 +16,16 @@ export interface Gate {
   ma200: number
 }
 
+export interface QdiiStatus {
+  code: string
+  premium: number | null
+  status: string
+  prev_held: boolean
+  no_entry: number
+  force_exit: number
+  nav_date?: string | null
+}
+
 export interface Latest {
   asof: string
   generated_at: string
@@ -24,6 +34,8 @@ export interface Latest {
   leader: string | null
   leader_name: string | null
   equity: number
+  bond?: string
+  qdii?: QdiiStatus
   weights: Record<string, number>
   reason: string
 }
@@ -71,6 +83,12 @@ export interface Meta {
     gold_sleeve: number
     min_trend: number
     cost: number
+    bond?: string
+    bond_early?: string
+    prem_no_entry?: number
+    prem_force_exit?: number
+    nav_lag_days?: number
+    signal_weekday?: string
   }
   expected: {
     cagr: number

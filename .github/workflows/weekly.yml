@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # 每周五 16:35（北京时间），A 股收盘后
-    - cron: '35 8 * * 5'
+    # 每周四 16:35（北京时间），A 股收盘后
+    - cron: '35 8 * * 4'
   workflow_dispatch:
     inputs:
       refresh_data:
