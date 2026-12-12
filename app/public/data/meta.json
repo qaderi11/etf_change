@@ -18,13 +18,13 @@
     "cost": 0.0005
   },
   "expected": {
-    "cagr": 0.125,
+    "cagr": 0.1247,
     "vol": 0.1031,
-    "sharpe": 1.043,
+    "sharpe": 1.04,
     "mdd": -0.1141,
-    "calmar": 1.096,
+    "calmar": 1.093,
     "start": "2015-01-12",
-    "end": "2026-12-04"
+    "end": "2026-12-11"
   },
   "yearly": [
     {
@@ -69,85 +69,85 @@
     },
     {
       "year": 2026,
-      "ret": 0.0109
+      "ret": 0.0095
     }
   ],
   "validation": {
     "start_sensitivity": [
       {
         "start": 2015,
-        "cagr": 0.125,
+        "cagr": 0.1247,
         "sharpe": 1.04,
         "mdd": -0.1141
       },
       {
         "start": 2016,
-        "cagr": 0.1346,
-        "sharpe": 1.14,
+        "cagr": 0.1342,
+        "sharpe": 1.13,
         "mdd": -0.1037
       },
       {
         "start": 2017,
-        "cagr": 0.1223,
-        "sharpe": 1.04,
+        "cagr": 0.1219,
+        "sharpe": 1.03,
         "mdd": -0.1037
       },
       {
         "start": 2018,
-        "cagr": 0.1158,
+        "cagr": 0.1153,
         "sharpe": 0.97,
         "mdd": -0.1037
       },
       {
         "start": 2019,
-        "cagr": 0.1331,
+        "cagr": 0.1326,
         "sharpe": 1.12,
         "mdd": -0.1036
       },
       {
         "start": 2020,
-        "cagr": 0.135,
+        "cagr": 0.1344,
         "sharpe": 1.11,
         "mdd": -0.1036
       },
       {
         "start": 2021,
-        "cagr": 0.121,
-        "sharpe": 1.01,
+        "cagr": 0.1204,
+        "sharpe": 1.0,
         "mdd": -0.1036
       },
       {
         "start": 2022,
-        "cagr": 0.1304,
-        "sharpe": 1.09,
+        "cagr": 0.1296,
+        "sharpe": 1.08,
         "mdd": -0.1036
       }
     ],
     "frequency": [
       {
         "freq": "周",
-        "cagr": 0.125,
+        "cagr": 0.1247,
         "sharpe": 1.04,
         "mdd": -0.1141,
-        "cost": 0.0887
+        "cost": 0.0906
       },
       {
         "freq": "月",
-        "cagr": 0.1259,
+        "cagr": 0.1253,
         "sharpe": 0.99,
         "mdd": -0.15,
         "cost": 0.0446
       },
       {
         "freq": "季",
-        "cagr": 0.0852,
+        "cagr": 0.0846,
         "sharpe": 0.61,
         "mdd": -0.1964,
         "cost": 0.0224
       },
       {
         "freq": "半年",
-        "cagr": 0.0953,
+        "cagr": 0.0952,
         "sharpe": 0.65,
         "mdd": -0.2752,
         "cost": 0.0138
@@ -157,5 +157,5 @@
     "excess_vs_ew": 0.0027,
     "note": "起点敏感性与频率对比按当前口径（含 3% 趋势阈值）重算；参数网格基于旧口径。"
   },
-  "generated_at": "2026-12-05T01:19:41+08:00"
+  "generated_at": "2026-12-12T09:50:43+08:00"
 }
