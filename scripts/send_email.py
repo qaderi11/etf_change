@@ -1,4 +1,4 @@
-"""Email the freshly generated weekly signal using QQ Mail SMTP over TLS."""
+"""Email the freshly generated weekly C3 multi-country signal using QQ Mail SMTP over TLS."""
 import html
 import io
 import json
@@ -13,20 +13,29 @@ from email.message import EmailMessage
 from pathlib import Path
 
 NAMES = {
-    "159915": "创业板",
+    "512890": "红利低波",
     "510300": "沪深300",
-    "510500": "中证500",
+    "159915": "创业板",
+    "512100": "中证1000",
+    "159920": "恒生ETF",
+    "513130": "恒生科技",
     "513500": "标普500",
-    "518880": "黄金",
+    "513100": "纳指100",
+    "513030": "德国DAX",
+    "513520": "日经225",
+    "159985": "豆粕期货",
+    "159980": "有色期货",
+    "159981": "能化期货",
+    "518880": "黄金ETF",
     "511010": "五年国债",
     "511260": "十年国债",
 }
 
 QDII_STATUS_LABELS = {
     "normal": "正常",
-    "blocked_entry": "超 3% 禁新买",
+    "blocked_entry": "超3%禁新买",
     "holding_high_prem": "持仓观察(3%~7%)",
-    "forced_exit": "超 7% 触发止盈",
+    "forced_exit": "超7%触发止盈",
     "unavailable": "净值暂缺",
 }
 
@@ -61,14 +70,14 @@ def make_chart(rows):
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(8, 3.6), layout="constrained")
     dates = [date.fromisoformat(row["date"]) for row in rows]
-    for key, label, color in [("nav", "Strategy", "#b23a2f"), ("sp500", "S&P 500 ETF", "#1f7a5c"), ("hs300", "CSI 300 ETF", "#2c5282")]:
+    for key, label, color in [("nav", "C3 Strategy", "#b23a2f"), ("sp500", "S&P 500 ETF", "#1f7a5c"), ("hs300", "CSI 300 ETF", "#2c5282")]:
         base = rows[0].get(key)
         if base is None or base <= 0:
             continue
         values = [(row[key] / base - 1) * 100 if row.get(key) is not None else float("nan") for row in rows]
         ax.plot(dates, values, label=label, color=color, linewidth=1.8)
     ax.axhline(0, color="#aaa", linewidth=.7)
-    ax.set_title("52-week cumulative return")
+    ax.set_title("52-week cumulative return (C3 Multi-Country)")
     ax.set_ylabel("Return (%)")
     ax.grid(alpha=.2)
     ax.legend(loc="best", fontsize=8)
@@ -84,21 +93,21 @@ def format_email_content(signal: dict, nav: list, meta: dict) -> tuple[str, str,
     result = evaluate(nav, meta["expected"])
     allocations = "\n".join(
         f"  {NAMES.get(code, code)}（{code}）：{weight:.1%}"
-        for code, weight in signal["weights"].items() if weight > 0
+        for code, weight in sorted(signal["weights"].items(), key=lambda kv: -kv[1])
+        if weight > 0
     )
 
-    qdii_line = ""
-    qdii = signal.get("qdii")
-    if isinstance(qdii, dict):
-        prem = qdii.get("premium")
-        prem_str = f"{prem:+.2%}" if prem is not None else "N/A"
-        status_text = QDII_STATUS_LABELS.get(qdii.get("status", ""), qdii.get("status", "-"))
-        held_text = "是" if qdii.get("prev_held") else "否"
-        nav_note = f"，净值截止 {qdii['nav_date']}" if qdii.get("nav_date") else ""
-        qdii_line = (
-            f"\n标普500 参考溢价（T-2净值{nav_note}）：{prem_str}"
-            f"（{status_text}；此前是否持标普：{held_text}；阈值 >3% 禁新买 / >7% 持仓止盈）"
-        )
+    qdii_block = ""
+    alerts = signal.get("qdii_alerts") or []
+    if alerts:
+        alert_lines = [
+            f"  - {a['name']}({a['code']}，{a.get('group_label', '')})：参考溢价 {a['premium']:+.2%}（{QDII_STATUS_LABELS.get(a['status'], a['status'])}）"
+            for a in alerts if a.get("premium") is not None
+        ]
+        if alert_lines:
+            qdii_block = "\n跨境/商品溢价门控提示（T-2净值，>3%禁新买 / >7%持仓止盈）：\n" + "\n".join(alert_lines)
+    elif signal.get("qdii_list"):
+        qdii_block = "\n跨境/商品溢价门控（T-2净值）：本期 9 只跨境及商品 ETF 均未触发溢价拦截或止盈。"
 
     if result is None:
         assessment = "近 52 周表现评估：数据不足 53 个周度净值点，无法评估或绘制一年曲线。"
@@ -113,13 +122,14 @@ def format_email_content(signal: dict, nav: list, meta: dict) -> tuple[str, str,
             "该状态仅表示指标相对历史阈值，不保证策略正确或未来表现。"
         )
 
-    subject = f"ETF 轮动周报 (B3) | 信号日期 {signal['asof']}"
+    subject = f"ETF 轮动周报 (C3多国宽基) | 信号日期 {signal['asof']}"
     body = (
-        f"ETF 轮动每周信号（B3 生产版）\n\n行情截止：{signal['asof']}\n"
+        f"ETF 轮动每周信号（C3 多国宽基 Top 2 + 黄金双角色）\n\n"
+        f"行情截止：{signal['asof']}\n"
         f"信号生成：{signal['generated_at']}\n"
         f"执行节奏：每周四收盘后生成信号，次一交易日（周五）开盘执行。\n\n"
         f"目标仓位：\n{allocations}\n\n"
-        f"信号说明：{signal['reason']}{qdii_line}\n\n"
+        f"信号说明：{signal['reason']}{qdii_block}\n\n"
         f"{assessment}\n\n"
         "查看应用：https://qaderi11.github.io/etf_change/\n\n"
         "请核对行情截止日期；历史回测不代表未来收益。"

@@ -1,12 +1,18 @@
 export interface AssetStat {
   code: string
   name: string
+  group?: string
+  group_label?: string
   close: number
   ret12: number
   vol63: number
   ma200: number
   dist_ma: number
+  pit_ok?: boolean
+  premium?: number | null
+  prem_status?: string
   eligible: boolean
+  selected?: boolean
 }
 
 export interface Gate {
@@ -16,13 +22,14 @@ export interface Gate {
   ma200: number
 }
 
-export interface QdiiStatus {
+export interface QdiiItem {
   code: string
+  name?: string
+  group?: string
+  group_label?: string
   premium: number | null
   status: string
   prev_held: boolean
-  no_entry: number
-  force_exit: number
   nav_date?: string | null
 }
 
@@ -31,11 +38,13 @@ export interface Latest {
   generated_at: string
   gate: Gate
   assets: AssetStat[]
+  leaders?: string[]
   leader: string | null
   leader_name: string | null
   equity: number
   bond?: string
-  qdii?: QdiiStatus
+  qdii_alerts?: QdiiItem[]
+  qdii_list?: QdiiItem[]
   weights: Record<string, number>
   reason: string
 }
@@ -50,6 +59,7 @@ export interface NavPoint {
 export interface SignalRow {
   date: string
   leader: string | null
+  leaders?: string[]
   leader_name: string
   weights: Record<string, number>
   gate: boolean
@@ -76,15 +86,19 @@ export interface Meta {
   band: number
   params: {
     pool: string[]
+    top_k?: number
     lookback: number
     gate_ma: number
     vol_window: number
     vol_target: number
     gold_sleeve: number
+    gold_total_cap?: number
     min_trend: number
     cost: number
     bond?: string
     bond_early?: string
+    pit_min_days?: number
+    pit_min_amount?: number
     prem_no_entry?: number
     prem_force_exit?: number
     nav_lag_days?: number

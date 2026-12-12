@@ -1,167 +1,181 @@
 {
-  "version": "v2.3-b3-thu-weekly",
+  "version": "v3.0-c3-thu-weekly",
   "freq": "weekly-thu",
   "band": 0,
   "params": {
     "pool": [
-      "159915",
+      "512890",
       "510300",
-      "510500",
-      "513500"
+      "159915",
+      "512100",
+      "159920",
+      "513130",
+      "513500",
+      "513100",
+      "513030",
+      "513520",
+      "159985",
+      "159980",
+      "159981",
+      "518880"
     ],
+    "top_k": 2,
     "lookback": 252,
     "gate_ma": 200,
     "vol_window": 63,
     "vol_target": 0.12,
     "gold_sleeve": 0.2,
+    "gold_total_cap": 0.45,
     "min_trend": 0.03,
     "cost": 0.0005,
     "bond": "511260",
     "bond_early": "511010",
+    "pit_min_days": 260,
+    "pit_min_amount": 20000000.0,
     "prem_no_entry": 0.03,
     "prem_force_exit": 0.07,
     "nav_lag_days": 2,
     "signal_weekday": "THU"
   },
   "expected": {
-    "cagr": 0.127,
-    "vol": 0.0986,
-    "sharpe": 1.104,
-    "mdd": -0.1362,
-    "calmar": 0.932,
+    "cagr": 0.0996,
+    "vol": 0.0887,
+    "sharpe": 0.929,
+    "mdd": -0.1147,
+    "calmar": 0.868,
     "start": "2015-01-16",
     "end": "2026-12-11"
   },
   "yearly": [
     {
       "year": 2016,
-      "ret": 0.1111
+      "ret": 0.0403
     },
     {
       "year": 2017,
-      "ret": 0.172
+      "ret": 0.139
     },
     {
       "year": 2018,
-      "ret": 0.0256
+      "ret": -0.0224
     },
     {
       "year": 2019,
-      "ret": 0.1298
+      "ret": 0.0978
     },
     {
       "year": 2020,
-      "ret": 0.2469
+      "ret": 0.2329
     },
     {
       "year": 2021,
-      "ret": 0.1178
+      "ret": 0.0654
     },
     {
       "year": 2022,
-      "ret": -0.06
+      "ret": 0.0563
     },
     {
       "year": 2023,
-      "ret": 0.1
+      "ret": 0.0742
     },
     {
       "year": 2024,
-      "ret": 0.3687
+      "ret": 0.1993
     },
     {
       "year": 2025,
-      "ret": 0.3134
+      "ret": 0.2606
     },
     {
       "year": 2026,
-      "ret": 0.0306
+      "ret": 0.0681
     }
   ],
   "validation": {
     "start_sensitivity": [
       {
         "start": 2015,
-        "cagr": 0.1289,
-        "sharpe": 1.12,
-        "mdd": -0.1362
+        "cagr": 0.1013,
+        "sharpe": 0.95,
+        "mdd": -0.1147
       },
       {
         "start": 2016,
-        "cagr": 0.1373,
-        "sharpe": 1.23,
-        "mdd": -0.1055
+        "cagr": 0.1069,
+        "sharpe": 1.0,
+        "mdd": -0.1147
       },
       {
         "start": 2017,
-        "cagr": 0.1387,
-        "sharpe": 1.22,
-        "mdd": -0.1055
+        "cagr": 0.1142,
+        "sharpe": 1.06,
+        "mdd": -0.1147
       },
       {
         "start": 2018,
-        "cagr": 0.1322,
-        "sharpe": 1.15,
-        "mdd": -0.1055
+        "cagr": 0.1096,
+        "sharpe": 0.99,
+        "mdd": -0.1147
       },
       {
         "start": 2019,
-        "cagr": 0.149,
-        "sharpe": 1.3,
-        "mdd": -0.1055
+        "cagr": 0.1297,
+        "sharpe": 1.17,
+        "mdd": -0.1044
       },
       {
         "start": 2020,
-        "cagr": 0.1501,
-        "sharpe": 1.29,
-        "mdd": -0.1055
+        "cagr": 0.1326,
+        "sharpe": 1.17,
+        "mdd": -0.1044
       },
       {
         "start": 2021,
-        "cagr": 0.1323,
-        "sharpe": 1.16,
-        "mdd": -0.1055
+        "cagr": 0.1174,
+        "sharpe": 1.04,
+        "mdd": -0.1044
       },
       {
         "start": 2022,
-        "cagr": 0.1444,
-        "sharpe": 1.28,
-        "mdd": -0.0893
+        "cagr": 0.1314,
+        "sharpe": 1.15,
+        "mdd": -0.1044
       }
     ],
     "frequency": [
       {
         "freq": "周(周四)",
-        "cagr": 0.127,
-        "sharpe": 1.1,
-        "mdd": -0.1362,
-        "cost": 0.0916
+        "cagr": 0.0996,
+        "sharpe": 0.93,
+        "mdd": -0.1147,
+        "cost": 0.1004
       },
       {
         "freq": "月",
-        "cagr": 0.1288,
-        "sharpe": 1.08,
-        "mdd": -0.131,
-        "cost": 0.0379
+        "cagr": 0.094,
+        "sharpe": 0.85,
+        "mdd": -0.1082,
+        "cost": 0.0388
       },
       {
         "freq": "季",
-        "cagr": 0.0958,
+        "cagr": 0.087,
         "sharpe": 0.74,
-        "mdd": -0.1423,
-        "cost": 0.0199
+        "mdd": -0.1615,
+        "cost": 0.0194
       },
       {
         "freq": "半年",
-        "cagr": 0.0949,
-        "sharpe": 0.65,
-        "mdd": -0.2981,
-        "cost": 0.0138
+        "cagr": 0.0957,
+        "sharpe": 0.78,
+        "mdd": -0.1944,
+        "cost": 0.0126
       }
     ],
-    "t_stat_vs_ew": 1.03,
-    "excess_vs_ew": 0.0035,
-    "note": "后复权 + 标普500滞后2日NAV溢价门控(>3%禁新买/>7%止盈) + 十年国债511260切换，每周四收盘出信号。"
+    "t_stat_vs_ew": 0.52,
+    "excess_vs_ew": 0.0011,
+    "note": "C3 多国宽基（6 大宏观分组 Top 2 + 黄金双角色上限 45% + PIT 260日/2000万 + 跨境/商品 T-2 溢价门控 + 十年国债511260），每周四收盘出信号。"
   },
-  "generated_at": "2026-12-12T16:51:50+08:00"
+  "generated_at": "2026-12-12T17:34:05+08:00"
 }

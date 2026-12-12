@@ -114,15 +114,18 @@ export function HistoryPage({
               <tr>
                 <th>日期</th>
                 <th>持有</th>
-                <th className="r">股票</th>
+                <th className="r">进攻</th>
                 <th className="r">闸门</th>
               </tr>
             </thead>
             <tbody>
               {recent.map((r) => {
                 const eq = Object.entries(r.weights)
-                  .filter(([c]) => !['511010', '511260', '518880'].includes(c))
-                  .reduce((a, [, w]) => a + w, 0)
+                  .reduce((a, [c, w]) => {
+                    if (c === '511010' || c === '511260') return a
+                    if (c === '518880') return a + Math.max(0, w - 0.2)
+                    return a + w
+                  }, 0)
                 return (
                   <tr key={r.date}>
                     <td>{cnDate(r.date).replace('年', '/').replace('月', '/').replace('日', '')}</td>

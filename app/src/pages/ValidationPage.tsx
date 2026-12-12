@@ -99,9 +99,9 @@ export function ValidationPage({ meta }: { meta: Meta }) {
       <section className="card muted-card">
         <h2>局限</h2>
         <ul className="list">
-          <li>样本 2015–2026，只有一轮完整的 A 股牛熊，统计功效有限。</li>
-          <li>参数网格与显著性检验基于月频版本；周频完成了起点与频率对比。</li>
-          <li>标普500 通过 QDII 交易，存在溢价与限购风险。</li>
+          <li>样本 2015–2026，部分跨境与商品 ETF（日经225、恒生科技、豆粕/有色/能化）在 2019–2021 后才满足 PIT 260 日入池。</li>
+          <li>多国分散后周频换手略高于 4 标的版，单边摩擦升至 0.15% 时年化收益约降 1%。</li>
+          <li>跨境及商品 ETF 存在实时折溢价与流动性波动，下单前应核对盘中 IOPV。</li>
           <li>回测用的是 ETF 后复权价格，实盘成交价与净值会有差异。</li>
         </ul>
         <p className="hint">{v.note}</p>

@@ -1,7 +1,7 @@
 """生成 PWA 所需的数据文件：latest / nav / history / meta。
 
-周四周频 v2.3 (B3_V0_QDII_Bond10Y)：
-四资产轮动 + 20% 黄金底仓 + 十年国债锚 + 标普500 滞后2日 NAV 溢价门控，无交易带。
+周四周频 v3.0 (C3_CleanV0_Div_Top2_GoldDual)：
+6 大宏观分组多国宽基 Top 2 + 黄金双角色（20% 底仓 / 45% 上限）+ 十年国债锚 + 全跨境/商品 T-2 NAV 溢价门控。
 输出到 app/public/data/。
 """
 from __future__ import annotations
@@ -17,26 +17,30 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from backtest import Backtester, month_end_trading_days  # noqa: E402
-from data import latest_nav_date, load_panel, load_sp500_premium  # noqa: E402
 from final_strategy import (  # noqa: E402
+    ALL_CODES,
     BOND_5Y,
     BOND_10Y,
     GATE_MA,
     GOLD,
     GOLD_SLEEVE,
+    GOLD_TOTAL_CAP,
     LOOKBACK,
     MIN_TREND,
     NAMES,
     NAV_LAG_DAYS,
+    PIT_MIN_AVG_AMOUNT,
+    PIT_MIN_LISTED_DAYS,
     POOL,
     PREM_FORCE_EXIT,
     PREM_NO_ENTRY,
-    QDII_CODE,
     TARGET_WEEKDAY,
+    TOP_K,
     VOL_TARGET,
     VOL_WINDOW,
     compute_signal,
-    make_b3_weight_fn,
+    load_c3_market,
+    make_c3_weight_fn,
     weekly_signal_dates,
 )
 from validate import nw_t  # noqa: E402
@@ -46,12 +50,15 @@ OUT.mkdir(parents=True, exist_ok=True)
 TZ = timezone(timedelta(hours=8))
 
 
+def _clean_float(val, digits: int = 4) -> float | None:
+    if val is None or pd.isna(val):
+        return None
+    return round(float(val), digits)
+
+
 def main() -> None:
-    codes = sorted(set(POOL + [GOLD, BOND_5Y, BOND_10Y]))
-    close = load_panel("close", codes)
-    open_ = load_panel("open", codes)
-    est_premium, _ = load_sp500_premium(close.index, code=QDII_CODE, lag_days=NAV_LAG_DAYS)
-    nav_date = latest_nav_date(QDII_CODE)
+    market, open_ = load_c3_market()
+    close = market.close
 
     weekly = weekly_signal_dates(close.index, target_weekday=TARGET_WEEKDAY)
     month_ends = month_end_trading_days(close.index)
@@ -60,7 +67,7 @@ def main() -> None:
 
     def run(dates, start="2015-01-12"):
         return Backtester(close, open_, cost=0.0005, min_history=20).run(
-            make_b3_weight_fn(est_premium), start=start, signal_dates=dates, band=0.0
+            make_c3_weight_fn(market), start=start, signal_dates=dates, band=0.0
         )
 
     res = run(weekly)
@@ -71,7 +78,6 @@ def main() -> None:
     nav_w = nav_w / nav_w.iloc[0]
 
     # ---------- nav.json ----------
-    # ETF 后复权收盘价按周四重采样，缺失周沿用此前可获得价格。
     benchmarks = close[["513500", "510300"]].resample("W-THU").last().ffill().reindex(nav_w.index)
     nav_points = []
     for d, v in nav_w.items():
@@ -86,12 +92,10 @@ def main() -> None:
     prev_held_offense = {
         c for c in POOL if not res.weights.empty and float(res.weights.iloc[-1].get(c, 0.0)) > 1e-6
     }
-    sig = compute_signal(
-        close,
-        est_premium=est_premium,
-        prev_held_offense=prev_held_offense,
-        nav_date=nav_date,
-    )
+    if GOLD in prev_held_offense and float(res.weights.iloc[-1].get(GOLD, 0.0)) <= GOLD_SLEEVE + 0.005:
+        prev_held_offense.discard(GOLD)
+
+    sig = compute_signal(market, prev_held_offense=prev_held_offense)
     asof = pd.Timestamp(sig["asof"])
     assets = []
     for c in POOL:
@@ -99,12 +103,18 @@ def main() -> None:
         assets.append({
             "code": c,
             "name": s["name"],
-            "close": round(float(s["close"]), 4),
-            "ret12": round(float(s["ret12"]), 4),
-            "vol63": round(float(s["vol63"]), 4),
-            "ma200": round(float(s["ma200"]), 4),
-            "dist_ma": round(float(s["close"] / s["ma200"] - 1), 4),
+            "group": s["group"],
+            "group_label": s["group_label"],
+            "close": _clean_float(s["close"], 4) or 0.0,
+            "ret12": _clean_float(s["ret12"], 4) or 0.0,
+            "vol63": _clean_float(s["vol63"], 4) or 0.0,
+            "ma200": _clean_float(s["ma200"], 4) or 0.0,
+            "dist_ma": _clean_float(s["dist_ma"], 4) or 0.0,
+            "pit_ok": bool(s["pit_ok"]),
+            "premium": _clean_float(s["premium"], 4),
+            "prem_status": s["prem_status"],
             "eligible": bool(s["eligible"]),
+            "selected": bool(s["selected"]),
         })
     latest = {
         "asof": asof.strftime("%Y-%m-%d"),
@@ -112,15 +122,17 @@ def main() -> None:
         "gate": {
             "open": bool(sig["a_share_on"]),
             "index": "沪深300",
-            "close": round(float(close["510300"].dropna().iloc[-1]), 4),
-            "ma200": round(float(close["510300"].dropna().iloc[-GATE_MA:].mean()), 4),
+            "close": round(float(sig["gate_close"]), 4),
+            "ma200": round(float(sig["gate_ma200"]), 4),
         },
         "assets": assets,
+        "leaders": sig["leaders"],
         "leader": sig["leader"],
-        "leader_name": NAMES.get(sig["leader"], "-") if sig["leader"] else None,
+        "leader_name": sig["leader_name"],
         "equity": round(float(sig["equity"]), 4),
         "bond": sig["bond_code"],
-        "qdii": sig["qdii"],
+        "qdii_alerts": sig["qdii_alerts"],
+        "qdii_list": sig["qdii_list"],
         "weights": {k: round(float(v), 4) for k, v in sig["weights"].items()},
         "reason": sig["reason"],
     }
@@ -137,18 +149,27 @@ def main() -> None:
 
     hist = []
     for d, row in w.tail(60).iterrows():
-        eq = {c: float(row.get(c, 0.0)) for c in POOL if row.get(c, 0.0) > 1e-6}
-        lead = max(eq, key=eq.get) if eq else None
-        if lead:
-            lead_name = NAMES.get(lead, lead)
+        offense_picks: dict[str, float] = {}
+        for c in POOL:
+            wt = float(row.get(c, 0.0))
+            if c == GOLD:
+                if wt > GOLD_SLEEVE + 0.015:
+                    offense_picks[c] = wt - GOLD_SLEEVE
+            elif wt > 1e-6:
+                offense_picks[c] = wt
+        ranked_picks = [c for c, _ in sorted(offense_picks.items(), key=lambda kv: -kv[1])]
+        lead = ranked_picks[0] if ranked_picks else None
+        if ranked_picks:
+            lead_name = " + ".join(NAMES.get(c, c) for c in ranked_picks)
         else:
             b_code = BOND_10Y if row.get(BOND_10Y, 0.0) >= row.get(BOND_5Y, 0.0) else BOND_5Y
             lead_name = NAMES.get(b_code, "十年国债")
         hist.append({
             "date": d.strftime("%Y-%m-%d"),
             "leader": lead,
+            "leaders": ranked_picks,
             "leader_name": lead_name,
-            "weights": {c: round(float(row.get(c, 0.0)), 3) for c in codes if row.get(c, 0.0) > 1e-6},
+            "weights": {c: round(float(row.get(c, 0.0)), 3) for c in ALL_CODES if row.get(c, 0.0) > 1e-6},
             "gate": gate_on(d),
         })
     (OUT / "history.json").write_text(json.dumps(hist, ensure_ascii=False), encoding="utf-8")
@@ -177,20 +198,24 @@ def main() -> None:
                           "mdd": round(float(st["最大回撤"]), 4),
                           "cost": round(float(rr.cost_paid), 4)})
     meta = {
-        "version": "v2.3-b3-thu-weekly",
+        "version": "v3.0-c3-thu-weekly",
         "freq": "weekly-thu",
         "band": 0,
         "params": {
             "pool": POOL,
+            "top_k": TOP_K,
             "lookback": LOOKBACK,
             "gate_ma": GATE_MA,
             "vol_window": VOL_WINDOW,
             "vol_target": VOL_TARGET,
             "gold_sleeve": GOLD_SLEEVE,
+            "gold_total_cap": GOLD_TOTAL_CAP,
             "min_trend": MIN_TREND,
             "cost": 0.0005,
             "bond": BOND_10Y,
             "bond_early": BOND_5Y,
+            "pit_min_days": PIT_MIN_LISTED_DAYS,
+            "pit_min_amount": PIT_MIN_AVG_AMOUNT,
             "prem_no_entry": PREM_NO_ENTRY,
             "prem_force_exit": PREM_FORCE_EXIT,
             "nav_lag_days": NAV_LAG_DAYS,
@@ -211,14 +236,14 @@ def main() -> None:
             "frequency": freq_rows,
             "t_stat_vs_ew": round(float(nw_t(ex)), 2),
             "excess_vs_ew": round(float(ex.mean()), 4),
-            "note": "后复权 + 标普500滞后2日NAV溢价门控(>3%禁新买/>7%止盈) + 十年国债511260切换，每周四收盘出信号。",
+            "note": "C3 多国宽基（6 大宏观分组 Top 2 + 黄金双角色上限 45% + PIT 260日/2000万 + 跨境/商品 T-2 溢价门控 + 十年国债511260），每周四收盘出信号。",
         },
         "generated_at": datetime.now(TZ).isoformat(timespec="seconds"),
     }
     (OUT / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"asof {latest['asof']}  leader {latest['leader_name']}  weights {latest['weights']}")
-    print(f"qdii {latest['qdii']}")
+    print(f"asof {latest['asof']}  leaders {latest['leaders']}  weights {latest['weights']}")
+    print(f"qdii_alerts {len(latest['qdii_alerts'])}")
     print(f"nav points {len(nav_points)}  history {len(hist)}  cagr {meta['expected']['cagr']:.2%} "
           f"sharpe {meta['expected']['sharpe']:.2f}  mdd {meta['expected']['mdd']:.2%}  t={meta['validation']['t_stat_vs_ew']}")
     print(f"written to {OUT}")

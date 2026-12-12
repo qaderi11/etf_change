@@ -1,16 +1,24 @@
-"""生产策略（v2.3 / B3_V0_QDII_Bond10Y）：四资产轮动 + 黄金底仓 + 十年国债锚 + QDII溢价门控。
+"""生产策略（v3.0 / C3_CleanV0_Div_Top2_GoldDual）：多国宽基跨市场动量 + 黄金双角色 + 十年国债锚 + 全跨境溢价门控。
 
-池子：沪深300、中证500、创业板、标普500
+6 大宏观分组（共 14 只风险/黄金标的 + 2 只国债防守锚）：
+  - G1_ASHARE (A股)：512890 红利低波、510300 沪深300、159915 创业板、512100 中证1000
+  - G2_HK     (港股)：159920 恒生ETF、513130 恒生科技
+  - G3_US     (美股)：513500 标普500、513100 纳指100
+  - G4_DEV_EXUS(欧日)：513030 德国DAX、513520 日经225
+  - G5_COMMODITY(商品)：159985 豆粕期货、159980 有色期货、159981 能化期货
+  - G6_GOLD   (黄金)：518880 黄金ETF（固定 20% 底仓 + 参与进攻排序，总上限 45%）
+  - 国债防守锚：511010 五年国债，511260 十年国债上市满 20 日后自动切换
+
 规则：
-  1. 每周四收盘后按 252 日涨幅排序，只在"合格"资产中选第一名；
-  2. 合格 = 自身站上 200 日均线（A股资产 300/500/创业板 沿用沪深300 的 200 日均线）；
-  3. 标普500 滞后 2 日 NAV 溢价门控：未持仓且参考溢价 > 3% 禁新买并顺延，已持仓且 > 7% 强制溢价止盈；
-  4. 冠军涨幅须 >= 3%，仓位 = min(1, 12% / 63日年化波动) × 80%，黄金固定 20%，其余买国债（511260 上市满 20 日后自动由 511010 切换）；
-  5. 次一交易日（周五）开盘执行。
+  1. PIT 动态入池：上市满 260 个交易日且近 20 日日均成交额 >= 2,000 万元；
+  2. 均线闸门：A 股分组统一看沪深300 站上 200 日均线；其余分组各看自身 200 日均线；
+  3. 跨境/商品溢价门控（T-2 单位净值）：未持仓 > 3% 禁新买顺延，已持仓 > 7% 强制溢价止盈；
+  4. 绝对趋势与跨组 Top 2：252 日涨幅 > 3%，每宏观分组最多入选 1 只，按 252 日涨幅选前 2；
+  5. 波动率定仓：单槽位 = min(1, 12% / 63日年化波动) × 40%，黄金底仓 20%（双角色上限 45%），空余全部停泊国债；
+  6. 执行节奏：每周四收盘后生成信号，次一交易日（周五）开盘执行。
 
 用法：
     python src/final_strategy.py --signal
-    python src/final_strategy.py --signal --hold 511260:0.30,518880:0.20,513500:0.50
     python src/final_strategy.py --check
 """
 from __future__ import annotations
@@ -24,47 +32,126 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from data import latest_nav_date, load_panel, load_sp500_premium  # noqa: E402
+from data import load_amount_panel, load_panel, load_premium_panel  # noqa: E402
 
-# ------------------------------ 参数 ------------------------------ #
-POOL = ["159915", "510300", "510500", "513500"]
-A_SHARE = {"159915", "510300", "510500"}
+# ------------------------------ 配置与参数 ------------------------------ #
+MACRO_GROUPS: dict[str, list[str]] = {
+    "G1_ASHARE": ["512890", "510300", "159915", "512100"],
+    "G2_HK": ["159920", "513130"],
+    "G3_US": ["513500", "513100"],
+    "G4_DEV_EXUS": ["513030", "513520"],
+    "G5_COMMODITY": ["159985", "159980", "159981"],
+    "G6_GOLD": ["518880"],
+}
+GROUP_LABELS: dict[str, str] = {
+    "G1_ASHARE": "A股",
+    "G2_HK": "港股",
+    "G3_US": "美股",
+    "G4_DEV_EXUS": "欧日",
+    "G5_COMMODITY": "商品",
+    "G6_GOLD": "黄金",
+}
+POOL: list[str] = [code for grp in MACRO_GROUPS.values() for code in grp]
+CODE_TO_GROUP: dict[str, str] = {
+    code: grp for grp, codes in MACRO_GROUPS.items() for code in codes
+}
+QDII_GROUPS = {"G2_HK", "G3_US", "G4_DEV_EXUS", "G5_COMMODITY"}
+NAV_CODES: list[str] = [c for c in POOL if CODE_TO_GROUP[c] in QDII_GROUPS]
+
 BOND_5Y = "511010"
 BOND_10Y = "511260"
 BOND = BOND_10Y
 BOND_10Y_SWITCH_DAYS = 20
 GOLD = "518880"
+ALL_CODES: list[str] = POOL + [BOND_5Y, BOND_10Y]
+
+TOP_K = 2
 LOOKBACK = 252
 GATE_MA = 200
 VOL_WINDOW = 63
 VOL_TARGET = 0.12
 GOLD_SLEEVE = 0.20
-MIN_TREND = 0.03      # 冠军 12M 涨幅低于该值时不参与
-BAND = 0.0            # 周频，无交易带
-QDII_CODE = "513500"
+GOLD_TOTAL_CAP = 0.45
+EQUITY_SLEEVE = 0.80
+MIN_TREND = 0.03
+BAND = 0.0
+PIT_MIN_LISTED_DAYS = 260
+PIT_AVG_AMOUNT_WINDOW = 20
+PIT_MIN_AVG_AMOUNT = 20_000_000.0
 PREM_NO_ENTRY = 0.03
 PREM_FORCE_EXIT = 0.07
 NAV_LAG_DAYS = 2
-TARGET_WEEKDAY = 3    # 周四（0=周一..4=周五）
-NAMES = {
-    "159915": "创业板",
-    "513100": "纳指100",
+TARGET_WEEKDAY = 3  # 周四（0=周一..4=周五）
+
+NAMES: dict[str, str] = {
+    "512890": "红利低波",
     "510300": "沪深300",
-    "510500": "中证500",
+    "159915": "创业板",
+    "512100": "中证1000",
+    "159920": "恒生ETF",
+    "513130": "恒生科技",
     "513500": "标普500",
-    "518880": "黄金",
+    "513100": "纳指100",
+    "513030": "德国DAX",
+    "513520": "日经225",
+    "159985": "豆粕期货",
+    "159980": "有色期货",
+    "159981": "能化期货",
+    "518880": "黄金ETF",
     "511010": "五年国债",
     "511260": "十年国债",
 }
 
 
-def resolve_bond_anchor(close: pd.DataFrame, asof: pd.Timestamp) -> str:
-    """十年国债 511260 上市满 20 个交易日后自动由五年国债 511010 切换。"""
-    if BOND_10Y in close.columns:
-        s10 = close.loc[:asof, BOND_10Y].dropna()
+class FastC3Market:
+    """预切片高速市场视图，加速多起点与多频率回测，数学口径与逐日切片完全一致。"""
+
+    def __init__(
+        self,
+        close: pd.DataFrame,
+        amount: pd.DataFrame,
+        est_premium: pd.DataFrame,
+        nav_dates: dict[str, str | None] | None = None,
+    ) -> None:
+        self.close = close.sort_index()
+        self.amount = amount.reindex(self.close.index)
+        self.est_premium = est_premium.reindex(self.close.index)
+        self.nav_dates = nav_dates or {}
+        self.series: dict[str, pd.Series] = {}
+        self.dates_ns: dict[str, np.ndarray] = {}
+        self.amt_roll: dict[str, pd.Series] = {}
+        self.amt_ns: dict[str, np.ndarray] = {}
+
+        for c in self.close.columns:
+            s = self.close[c].dropna()
+            self.series[c] = s
+            self.dates_ns[c] = s.index.asi8
+            if c in self.amount.columns:
+                sa = self.amount[c].dropna()
+                ra = sa.rolling(PIT_AVG_AMOUNT_WINDOW, min_periods=PIT_AVG_AMOUNT_WINDOW).mean()
+                self.amt_roll[c] = ra
+                self.amt_ns[c] = ra.index.asi8
+
+    def slice_close(self, code: str, asof: pd.Timestamp) -> pd.Series:
+        if code not in self.series:
+            return pd.Series(dtype=float)
+        idx = int(np.searchsorted(self.dates_ns[code], asof.value, side="right"))
+        return self.series[code].iloc[:idx]
+
+    def avg_amount_20(self, code: str, asof: pd.Timestamp) -> float:
+        if code not in self.amt_roll:
+            return np.nan
+        idx = int(np.searchsorted(self.amt_ns[code], asof.value, side="right")) - 1
+        if idx < 0:
+            return np.nan
+        val = self.amt_roll[code].iloc[idx]
+        return float(val) if pd.notna(val) else np.nan
+
+    def resolve_bond(self, asof: pd.Timestamp) -> str:
+        s10 = self.slice_close(BOND_10Y, asof)
         if len(s10) >= BOND_10Y_SWITCH_DAYS:
             return BOND_10Y
-    return BOND_5Y
+        return BOND_5Y
 
 
 def weekly_signal_dates(
@@ -86,219 +173,270 @@ def weekly_signal_dates(
     return pd.DatetimeIndex(picked_list).sort_values()
 
 
+def _ann_vol(s: pd.Series, window: int = VOL_WINDOW) -> float:
+    if len(s) < window + 1:
+        return np.nan
+    ret = s.iloc[-(window + 1):].pct_change().dropna()
+    if len(ret) < 2:
+        return np.nan
+    return float(ret.std() * np.sqrt(252))
+
+
 def compute_signal(
-    close: pd.DataFrame,
+    market: FastC3Market,
     asof: pd.Timestamp | None = None,
     *,
-    est_premium: pd.Series | None = None,
     prev_held_offense: set[str] | None = None,
-    nav_date: str | None = None,
 ) -> dict:
-    px = close.loc[:asof] if asof is not None else close
-    sig_d = pd.Timestamp(px.index[-1])
-    bond_code = resolve_bond_anchor(px, sig_d)
+    """计算指定信号日的 C3 目标仓位与全市场 14 只资产诊断。"""
+    sig_d = pd.Timestamp(asof) if asof is not None else pd.Timestamp(market.close.index[-1])
+    prev_held = set(prev_held_offense or set())
+    bond_code = market.resolve_bond(sig_d)
+    bond_name = NAMES.get(bond_code, bond_code)
 
-    s300 = px["510300"].dropna()
+    s300 = market.slice_close("510300", sig_d)
     if len(s300) < GATE_MA:
         raise ValueError("沪深300 历史不足 200 日")
-    a_share_on = bool(s300.iloc[-1] > s300.iloc[-GATE_MA:].mean())
+    p300 = float(s300.iloc[-1])
+    ma300 = float(s300.iloc[-GATE_MA:].mean())
+    a_share_on = bool(p300 > ma300)
 
-    prem = float(est_premium.at[sig_d]) if (est_premium is not None and sig_d in est_premium.index) else np.nan
-    prev_held_sp500 = bool(prev_held_offense and QDII_CODE in prev_held_offense)
-    if not np.isfinite(prem):
-        qdii_status = "unavailable"
-        qdii_blocked = False
-    elif not prev_held_sp500 and prem > PREM_NO_ENTRY:
-        qdii_status = "blocked_entry"
-        qdii_blocked = True
-    elif prev_held_sp500 and prem > PREM_FORCE_EXIT:
-        qdii_status = "forced_exit"
-        qdii_blocked = True
-    elif prev_held_sp500 and prem > PREM_NO_ENTRY:
-        qdii_status = "holding_high_prem"
-        qdii_blocked = False
-    else:
-        qdii_status = "normal"
-        qdii_blocked = False
+    min_len = max(LOOKBACK + 1, PIT_MIN_LISTED_DAYS)
+    stats: dict[str, dict] = {}
+    candidates: dict[str, dict] = {}
+    qdii_alerts: list[dict] = []
+    qdii_list: list[dict] = []
 
-    qdii_info = {
-        "code": QDII_CODE,
-        "premium": round(float(prem), 4) if np.isfinite(prem) else None,
-        "status": qdii_status,
-        "prev_held": prev_held_sp500,
-        "no_entry": PREM_NO_ENTRY,
-        "force_exit": PREM_FORCE_EXIT,
-        "nav_date": nav_date,
-    }
-
-    min_len = max(LOOKBACK + 1, 260)
-    stats = {}
     for c in POOL:
-        s = px[c].dropna()
-        if len(s) < min_len:
-            if asof is None:
-                raise ValueError(f"{c} 历史不足 {min_len} 日")
+        grp = CODE_TO_GROUP[c]
+        grp_label = GROUP_LABELS[grp]
+        s = market.slice_close(c, sig_d)
+        avg_amt = market.avg_amount_20(c, sig_d)
+        listed_days = len(s)
+        pit_ok = bool(listed_days >= PIT_MIN_LISTED_DAYS and np.isfinite(avg_amt) and avg_amt >= PIT_MIN_AVG_AMOUNT)
+
+        prem = (
+            float(market.est_premium.at[sig_d, c])
+            if (grp in QDII_GROUPS and c in market.est_premium.columns and sig_d in market.est_premium.index)
+            else np.nan
+        )
+        is_held = c in prev_held
+        if grp not in QDII_GROUPS:
+            prem_status = "not_applicable"
+            qdii_blocked = False
+        elif not np.isfinite(prem):
+            prem_status = "unavailable"
+            qdii_blocked = False
+        elif not is_held and prem > PREM_NO_ENTRY:
+            prem_status = "blocked_entry"
+            qdii_blocked = True
+        elif is_held and prem > PREM_FORCE_EXIT:
+            prem_status = "forced_exit"
+            qdii_blocked = True
+        elif is_held and prem > PREM_NO_ENTRY:
+            prem_status = "holding_high_prem"
+            qdii_blocked = False
+        else:
+            prem_status = "normal"
+            qdii_blocked = False
+
+        if grp in QDII_GROUPS:
+            q_item = {
+                "code": c,
+                "name": NAMES[c],
+                "group": grp,
+                "group_label": grp_label,
+                "premium": round(float(prem), 4) if np.isfinite(prem) else None,
+                "status": prem_status,
+                "prev_held": is_held,
+                "nav_date": market.nav_dates.get(c),
+            }
+            qdii_list.append(q_item)
+            if prem_status in ("blocked_entry", "forced_exit", "holding_high_prem"):
+                qdii_alerts.append(q_item)
+
+        if listed_days < min_len:
+            stats[c] = {
+                "code": c,
+                "name": NAMES[c],
+                "group": grp,
+                "group_label": grp_label,
+                "close": float(s.iloc[-1]) if listed_days > 0 else np.nan,
+                "ret12": np.nan,
+                "vol63": np.nan,
+                "ma200": np.nan,
+                "dist_ma": np.nan,
+                "avg_amt_20": avg_amt,
+                "pit_ok": False,
+                "ma_ok": False,
+                "premium": prem if np.isfinite(prem) else None,
+                "prem_status": prem_status,
+                "eligible": False,
+                "selected": False,
+            }
             continue
+
         latest = float(s.iloc[-1])
         ma200 = float(s.iloc[-GATE_MA:].mean())
-        ma_ok = a_share_on if c in A_SHARE else bool(latest > ma200)
-        is_qdii_blocked = bool(c == QDII_CODE and qdii_blocked)
+        ret12 = float(latest / float(s.iloc[-LOOKBACK - 1]) - 1.0)
+        vol63 = _ann_vol(s, VOL_WINDOW)
+        ma_ok = a_share_on if grp == "G1_ASHARE" else bool(latest > ma200)
+        trend_ok = bool(np.isfinite(ret12) and ret12 > MIN_TREND)
+        eligible = bool(pit_ok and ma_ok and (not qdii_blocked) and trend_ok)
+
         stats[c] = {
+            "code": c,
             "name": NAMES[c],
+            "group": grp,
+            "group_label": grp_label,
             "close": latest,
-            "ret12": float(latest / float(s.iloc[-LOOKBACK - 1]) - 1.0),
-            "vol63": float(s.iloc[-(VOL_WINDOW + 1):].pct_change().std() * np.sqrt(252)),
+            "ret12": ret12,
+            "vol63": vol63,
             "ma200": ma200,
-            "eligible": bool(ma_ok and not is_qdii_blocked),
+            "dist_ma": float(latest / ma200 - 1.0) if ma200 > 0 else np.nan,
+            "avg_amt_20": avg_amt,
+            "pit_ok": pit_ok,
             "ma_ok": ma_ok,
-            "qdii_blocked": is_qdii_blocked,
+            "premium": prem if np.isfinite(prem) else None,
+            "prem_status": prem_status,
+            "eligible": eligible,
+            "selected": False,
         }
+        if eligible:
+            candidates[c] = {"ret12": ret12, "vol63": vol63, "group": grp}
 
-    eligible = [c for c in POOL if c in stats and stats[c]["eligible"]]
-    bond_name = NAMES.get(bond_code, bond_code)
-    qdii_note = ""
-    if QDII_CODE in stats and stats[QDII_CODE]["ma_ok"] and stats[QDII_CODE]["qdii_blocked"] and np.isfinite(prem):
-        if qdii_status == "blocked_entry":
-            qdii_note = f"标普500 溢价 {prem:+.1%} 超 {PREM_NO_ENTRY:.0%} 禁新买阈值"
-        elif qdii_status == "forced_exit":
-            qdii_note = f"标普500 溢价 {prem:+.1%} 超 {PREM_FORCE_EXIT:.0%} 触发高溢价止盈"
+    # 每宏观分组最多入选 1 只，按 252 日涨幅降序取 Top K=2
+    group_best: dict[str, str] = {}
+    for c, info in candidates.items():
+        g = info["group"]
+        if g not in group_best or info["ret12"] > candidates[group_best[g]]["ret12"]:
+            group_best[g] = c
+    ranked = sorted(group_best.values(), key=lambda c: candidates[c]["ret12"], reverse=True)
+    selected = ranked[:TOP_K]
+    for c in selected:
+        stats[c]["selected"] = True
 
-    if not eligible:
-        weights = {GOLD: GOLD_SLEEVE, bond_code: 1.0 - GOLD_SLEEVE}
-        reason = (
-            f"{qdii_note}，无合格替代资产，只保留黄金与{bond_name}"
-            if qdii_note
-            else f"全部资产均在 200 日均线下方，只保留黄金与{bond_name}"
-        )
-        return {
-            "asof": sig_d,
-            "stats": stats,
-            "a_share_on": a_share_on,
-            "leader": None,
-            "equity": 0.0,
-            "weights": weights,
-            "bond_code": bond_code,
-            "offense_picks": set(),
-            "qdii": qdii_info,
-            "reason": reason,
-        }
+    offense_weights: dict[str, float] = {}
+    for c in selected:
+        v63 = candidates[c]["vol63"]
+        lev = min(1.0, VOL_TARGET / v63) if (np.isfinite(v63) and v63 > 0) else 1.0
+        offense_weights[c] = lev * (EQUITY_SLEEVE / TOP_K)
 
-    leader = max(eligible, key=lambda c: stats[c]["ret12"])
-    if stats[leader]["ret12"] < MIN_TREND:
-        weights = {GOLD: GOLD_SLEEVE, bond_code: 1.0 - GOLD_SLEEVE}
-        prefix = f"{qdii_note}，且" if qdii_note else ""
-        return {
-            "asof": sig_d,
-            "stats": stats,
-            "a_share_on": a_share_on,
-            "leader": None,
-            "equity": 0.0,
-            "weights": weights,
-            "bond_code": bond_code,
-            "offense_picks": set(),
-            "qdii": qdii_info,
-            "reason": f"{prefix}冠军 {NAMES[leader]} 12M 仅 {stats[leader]['ret12']:+.1%}，"
-                      f"低于趋势阈值 {MIN_TREND:.0%}，只保留黄金与{bond_name}",
-        }
+    weights: dict[str, float] = {}
+    gold_off = offense_weights.pop(GOLD, 0.0)
+    weights[GOLD] = min(GOLD_TOTAL_CAP, GOLD_SLEEVE + gold_off)
+    for c, wt in offense_weights.items():
+        if wt > 1e-8:
+            weights[c] = wt
+    used = sum(weights.values())
+    bond_w = max(0.0, 1.0 - used)
+    if bond_w > 1e-8:
+        weights[bond_code] = bond_w
 
-    vol = stats[leader]["vol63"]
-    equity = min(1.0, VOL_TARGET / vol) if vol > 0 else 1.0
-    equity *= (1.0 - GOLD_SLEEVE)
-    weights = {leader: equity, GOLD: GOLD_SLEEVE, bond_code: max(0.0, 1.0 - equity - GOLD_SLEEVE)}
-    base_reason = f"{NAMES[leader]} 动量最强，波动 {vol:.1%} → 股票仓位 {equity:.0%}"
-    if qdii_note:
-        reason = f"{qdii_note}，顺延至 {base_reason}"
-    elif qdii_status == "holding_high_prem" and leader == QDII_CODE and np.isfinite(prem):
-        reason = f"{base_reason}（当前持仓，参考溢价 {prem:+.1%} 处 3%~7% 观察带）"
+    offense_total = sum(v for k, v in weights.items() if k not in (GOLD, bond_code)) + max(0.0, weights[GOLD] - GOLD_SLEEVE)
+    blocked_names = [
+        f"{NAMES[c]}({stats[c]['premium']:+.1%})"
+        for c in POOL
+        if stats[c]["pit_ok"] and stats[c]["ma_ok"] and stats[c]["prem_status"] in ("blocked_entry", "forced_exit")
+        and stats[c]["premium"] is not None
+    ]
+    blocked_suffix = f"；溢价拦截：{'、'.join(blocked_names)}" if blocked_names else ""
+
+    if not selected:
+        reason = f"6 大宏观分组均无满足均线、3% 趋势与溢价门控的标的，保留 20% 黄金底仓与 80% {bond_name}{blocked_suffix}"
     else:
-        reason = base_reason
+        parts = []
+        for c in selected:
+            s_c = stats[c]
+            if c == GOLD:
+                parts.append(f"黄金ETF(双角色，总仓位 {weights[GOLD]:.0%})")
+            else:
+                parts.append(f"{NAMES[c]}({GROUP_LABELS[CODE_TO_GROUP[c]]}，12M {s_c['ret12']:+.1%}，波动 {s_c['vol63']:.1%} → {weights[c]:.0%})")
+        reason = f"跨组精选 Top {len(selected)}：{' + '.join(parts)}；余仓配{bond_name} {bond_w:.0%}{blocked_suffix}"
 
     return {
         "asof": sig_d,
         "stats": stats,
         "a_share_on": a_share_on,
-        "leader": leader,
-        "equity": equity,
+        "gate_close": p300,
+        "gate_ma200": ma300,
+        "leaders": selected,
+        "leader": selected[0] if selected else None,
+        "leader_name": " + ".join(NAMES[c] for c in selected) if selected else None,
+        "equity": float(offense_total),
         "weights": weights,
         "bond_code": bond_code,
-        "offense_picks": {leader},
-        "qdii": qdii_info,
+        "offense_picks": set(selected),
+        "qdii_alerts": qdii_alerts,
+        "qdii_list": qdii_list,
         "reason": reason,
     }
 
 
-def make_b3_weight_fn(est_premium: pd.Series):
-    """构造带持仓状态追踪的 B3 权重回调（每次回测需创建新实例）。"""
+def make_c3_weight_fn(market: FastC3Market):
+    """构造带持仓状态追踪的 C3 权重回调（每次回测需创建新实例）。"""
     state: dict[str, set[str]] = {"held": set()}
 
-    def fn(sig_d: pd.Timestamp, close_upto_sig: pd.DataFrame) -> dict[str, float]:
-        sig = compute_signal(
-            close_upto_sig,
-            asof=sig_d,
-            est_premium=est_premium,
-            prev_held_offense=state["held"],
-        )
+    def fn(sig_d: pd.Timestamp, _close_upto_sig: pd.DataFrame) -> dict[str, float]:
+        sig = compute_signal(market, asof=sig_d, prev_held_offense=state["held"])
         state["held"] = set(sig["offense_picks"])
         return sig["weights"]
 
     return fn
 
 
-def print_signal(sig: dict, hold: dict | None = None) -> None:
-    print(f"\n信号日：{pd.Timestamp(sig['asof']).date()}")
-    print("-" * 78)
-    print(f"{'资产':<8}{'收盘':>9}{'12M':>9}{'63日波动':>10}{'距200日线':>11}{'合格':>6}")
+def load_c3_market() -> tuple[FastC3Market, pd.DataFrame]:
+    close = load_panel("close", ALL_CODES)
+    open_ = load_panel("open", ALL_CODES).reindex_like(close)
+    amount = load_amount_panel(close.index, POOL)
+    est_premium, nav_dates = load_premium_panel(close.index, NAV_CODES, lag_days=NAV_LAG_DAYS)
+    market = FastC3Market(close=close, amount=amount, est_premium=est_premium, nav_dates=nav_dates)
+    return market, open_
+
+
+def print_signal(sig: dict) -> None:
+    print(f"\nC3 多国宽基信号日：{pd.Timestamp(sig['asof']).date()}")
+    print("-" * 100)
+    print(f"{'分组':<6}{'代码':<8}{'名称':<8}{'收盘':>8}{'12M':>8}{'63日波':>8}{'距200线':>9}{'溢价(T-2)':>10}{'状态':>10}")
     for c in POOL:
         s = sig["stats"][c]
-        print(f"{s['name']:<8}{s['close']:>9.3f}{s['ret12']:>8.1%}{s['vol63']:>10.1%}"
-              f"{s['close']/s['ma200']-1:>11.1%}{'是' if s['eligible'] else '否':>6}")
-    print("-" * 78)
-    qd = sig["qdii"]
-    prem_str = f"{qd['premium']:+.2%}" if qd["premium"] is not None else "N/A"
-    print(f"沪深300 > 200日线：{'是' if sig['a_share_on'] else '否'}　趋势阈值：{MIN_TREND:.0%}　"
-          f"防守锚：{NAMES.get(sig['bond_code'], sig['bond_code'])}({sig['bond_code']})")
-    print(f"标普500 参考溢价(T-2净值)：{prem_str}　状态：{qd['status']}　已持标普：{qd['prev_held']}")
+        prem_str = f"{s['premium']:+.2%}" if s["premium"] is not None else "-"
+        if s["selected"]:
+            st_str = "★入选"
+        elif not s["pit_ok"]:
+            st_str = "未入池"
+        elif s["prem_status"] == "blocked_entry":
+            st_str = "溢价禁买"
+        elif s["prem_status"] == "forced_exit":
+            st_str = "溢价止盈"
+        elif s["eligible"]:
+            st_str = "合格"
+        else:
+            st_str = "不合格"
+        r12 = f"{s['ret12']:+.1%}" if pd.notna(s["ret12"]) else "-"
+        v63 = f"{s['vol63']:.1%}" if pd.notna(s["vol63"]) else "-"
+        dma = f"{s['dist_ma']:+.1%}" if pd.notna(s["dist_ma"]) else "-"
+        cl = f"{s['close']:.3f}" if pd.notna(s["close"]) else "-"
+        print(f"{s['group_label']:<6}{c:<8}{s['name']:<8}{cl:>8}{r12:>8}{v63:>8}{dma:>9}{prem_str:>10}{st_str:>10}")
+    print("-" * 100)
+    print(f"沪深300 > 200日线：{'是' if sig['a_share_on'] else '否'}　防守锚：{NAMES[sig['bond_code']]}({sig['bond_code']})")
     print(f"结论：{sig['reason']}")
     print("\n目标仓位：")
-    for c, w in sig["weights"].items():
+    for c, w in sorted(sig["weights"].items(), key=lambda kv: -kv[1]):
         if w > 0.001:
-            print(f"  {NAMES.get(c, c):<8} {w:>6.1%}")
-
-    if hold:
-        print(f"\n调仓指令（无交易带 {BAND:.0%}）：")
-        skipped = []
-        for c in sorted(set(hold) | set(sig["weights"])):
-            delta = sig["weights"].get(c, 0) - hold.get(c, 0)
-            if abs(delta) > BAND:
-                print(f"  {'买入' if delta > 0 else '卖出'} {NAMES.get(c, c):<8} {abs(delta):>6.1%}")
-            elif abs(delta) > 0.005:
-                skipped.append(f"{NAMES.get(c, c)} {abs(delta):.1%}")
-        if skipped:
-            print(f"  忽略（带内）：{'、'.join(skipped)}")
-
-
-def parse_hold(s: str) -> dict:
-    out = {}
-    for part in s.split(","):
-        if ":" in part:
-            k, v = part.split(":")
-            out[k.strip()] = float(v)
-    return out
+            print(f"  {NAMES.get(c, c):<8}({c})  {w:>6.1%}")
 
 
 def check() -> None:
     from backtest import Backtester
 
-    codes = sorted(set(POOL + [GOLD, BOND_5Y, BOND_10Y]))
-    close = load_panel("close", codes)
-    open_ = load_panel("open", codes)
-    est_premium, _ = load_sp500_premium(close.index)
-    weekly = weekly_signal_dates(close.index, target_weekday=TARGET_WEEKDAY)
-    bt = Backtester(close, open_, cost=0.0005, min_history=20)
-    res = bt.run(make_b3_weight_fn(est_premium), start="2015-01-12", signal_dates=weekly, band=BAND)
+    market, open_ = load_c3_market()
+    weekly = weekly_signal_dates(market.close.index, target_weekday=TARGET_WEEKDAY)
+    bt = Backtester(market.close, open_, cost=0.0005, min_history=20)
+    res = bt.run(make_c3_weight_fn(market), start="2015-01-12", signal_dates=weekly, band=BAND)
     s = res.stats()
     print(
-        f"B3 周四周频 2015-01 ~ {res.nav.index[-1].date()}  年化 {s['年化收益']:.2%}  "
+        f"C3 周四周频 2015-01 ~ {res.nav.index[-1].date()}  年化 {s['年化收益']:.2%}  "
         f"波动 {s['年化波动']:.2%}  夏普 {s['夏普']:.2f}  最大回撤 {s['最大回撤']:.2%}  "
         f"卡玛 {s['卡玛']:.2f}（单边 0.05%，无交易带 {BAND:.0%}）"
     )
@@ -308,7 +446,6 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--signal", action="store_true")
     ap.add_argument("--check", action="store_true")
-    ap.add_argument("--hold", default=None)
     ap.add_argument("--asof", default=None)
     args = ap.parse_args()
 
@@ -316,19 +453,22 @@ def main() -> None:
         check()
         return
     if args.signal:
-        codes = sorted(set(POOL + [GOLD, BOND_5Y, BOND_10Y]))
-        close = load_panel("close", codes)
-        est_premium, _ = load_sp500_premium(close.index)
-        hold = parse_hold(args.hold) if args.hold else None
-        prev_held = {c for c, w in hold.items() if w > 0} if hold else set()
+        market, open_ = load_c3_market()
+        from backtest import Backtester
+
+        weekly = weekly_signal_dates(market.close.index, target_weekday=TARGET_WEEKDAY)
+        bt = Backtester(market.close, open_, cost=0.0005, min_history=20)
+        res = bt.run(make_c3_weight_fn(market), start="2015-01-12", signal_dates=weekly, band=BAND)
+        prev_held = {c for c in POOL if not res.weights.empty and float(res.weights.iloc[-1].get(c, 0.0)) > 1e-6}
+        # 黄金底仓 20% 常驻，只有进攻仓位（> 20.5%）才算已持黄金进攻槽；其余资产 >0 即算持仓
+        if GOLD in prev_held and float(res.weights.iloc[-1].get(GOLD, 0.0)) <= GOLD_SLEEVE + 0.005:
+            prev_held.discard(GOLD)
         sig = compute_signal(
-            close,
+            market,
             pd.Timestamp(args.asof) if args.asof else None,
-            est_premium=est_premium,
             prev_held_offense=prev_held,
-            nav_date=latest_nav_date(QDII_CODE),
         )
-        print_signal(sig, hold)
+        print_signal(sig)
         return
     ap.print_help()
 

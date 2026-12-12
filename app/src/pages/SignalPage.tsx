@@ -1,32 +1,27 @@
 import { Chip } from '../components/StatCard'
 import { assetColor, assetName, cnDate, pct, signedPct } from '../lib/format'
-import type { Latest, Meta } from '../lib/types'
+import type { AssetStat, Latest, Meta } from '../lib/types'
 
-const qdiiBadge = (status: string): { text: string; level: 'good' | 'warn' | 'bad' | 'neutral' } => {
-  switch (status) {
-    case 'blocked_entry':
-      return { text: '触发>3%禁新买', level: 'warn' }
-    case 'holding_high_prem':
-      return { text: '持仓观察(3%~7%)', level: 'warn' }
-    case 'forced_exit':
-      return { text: '触发>7%止盈', level: 'bad' }
-    case 'unavailable':
-      return { text: '净值暂缺', level: 'neutral' }
-    default:
-      return { text: '正常', level: 'good' }
-  }
+const assetStatusChip = (a: AssetStat): { text: string; level: 'good' | 'warn' | 'bad' | 'neutral' } => {
+  if (a.selected) return { text: '入选', level: 'good' }
+  if (a.pit_ok === false) return { text: '未入池', level: 'neutral' }
+  if (a.prem_status === 'blocked_entry') return { text: '溢价禁买', level: 'warn' }
+  if (a.prem_status === 'forced_exit') return { text: '溢价止盈', level: 'bad' }
+  if (a.eligible) return { text: '合格', level: 'good' }
+  return { text: '不合格', level: 'neutral' }
 }
 
 export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
   const entries = Object.entries(latest.weights).sort((a, b) => b[1] - a[1])
   const staleDays = Math.floor((Date.now() - new Date(`${latest.asof}T15:00:00+08:00`).getTime()) / 86400000)
-  const qdiiMeta = latest.qdii ? qdiiBadge(latest.qdii.status) : null
+  const leaders = new Set(latest.leaders ?? (latest.leader ? [latest.leader] : []))
+  const alerts = latest.qdii_alerts ?? []
 
   return (
     <>
       <section className="hero">
         <div className="hero-head">
-          <span className="eyebrow">本周目标仓位</span>
+          <span className="eyebrow">本周目标仓位（C3 多国宽基）</span>
           <Chip
             text={latest.gate.open ? 'A股闸门开' : 'A股闸门关'}
             level={latest.gate.open ? 'good' : 'neutral'}
@@ -44,7 +39,9 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
             <div className="weight-row" key={code}>
               <span className="dot" style={{ background: assetColor(code) }} />
               <span className="name">{assetName(code)}</span>
-              {code === latest.leader && <span className="tag">冠军</span>}
+              {leaders.has(code) && (
+                <span className="tag">{code === '518880' ? '双角色' : 'Top 2'}</span>
+              )}
               <strong>{pct(w, 1)}</strong>
             </div>
           ))}
@@ -54,7 +51,7 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
       </section>
 
       <section className="card">
-        <h2>闸门</h2>
+        <h2>A 股大盘闸门</h2>
         <div className="kv">
           <div>
             <span>沪深300 收盘</span>
@@ -73,53 +70,62 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
         </div>
         <p className="hint">
           {latest.gate.open
-            ? '沪深300 在 200 日均线上方，A 股资产有资格参与轮动。'
-            : '沪深300 跌破 200 日均线，A 股资产暂停，只保留标普、黄金与国债。'}
+            ? '沪深300 在 200 日均线上方，A 股分组（红利低波/沪深300/创业板/中证1000）有资格参与轮动。'
+            : '沪深300 跌破 200 日均线，A 股分组暂停；港股、美股、欧日、商品与黄金仍独立按各自 200 日线参与跨市场轮动。'}
         </p>
       </section>
 
       <section className="card">
-        <h2>资产体检</h2>
+        <h2>资产体检（6 大宏观分组 · {latest.assets.length} 只标的）</h2>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
+                <th>分组</th>
                 <th>资产</th>
                 <th className="r">12M</th>
-                <th className="r">63日波动</th>
-                <th className="r">距200日线</th>
+                <th className="r">63日波</th>
+                <th className="r">距200线</th>
+                <th className="r">溢价</th>
                 <th className="r">状态</th>
               </tr>
             </thead>
             <tbody>
-              {latest.assets.map((a) => (
-                <tr key={a.code} className={a.eligible ? '' : 'dim'}>
-                  <td>
-                    <span className="dot" style={{ background: assetColor(a.code) }} />
-                    {a.name}
-                  </td>
-                  <td className={`r ${a.ret12 >= 0 ? 'up' : 'down'}`}>{signedPct(a.ret12, 1)}</td>
-                  <td className="r">{pct(a.vol63, 1)}</td>
-                  <td className={`r ${a.dist_ma >= 0 ? 'up' : 'down'}`}>{signedPct(a.dist_ma, 1)}</td>
-                  <td className="r">
-                    <Chip text={a.eligible ? '合格' : '不合格'} level={a.eligible ? 'good' : 'neutral'} />
-                  </td>
-                </tr>
-              ))}
+              {latest.assets.map((a) => {
+                const chip = assetStatusChip(a)
+                return (
+                  <tr key={a.code} className={a.eligible || a.selected ? '' : 'dim'}>
+                    <td>{a.group_label ?? '-'}</td>
+                    <td>
+                      <span className="dot" style={{ background: assetColor(a.code) }} />
+                      {a.name}
+                    </td>
+                    <td className={`r ${a.ret12 >= 0 ? 'up' : 'down'}`}>{signedPct(a.ret12, 1)}</td>
+                    <td className="r">{pct(a.vol63, 1)}</td>
+                    <td className={`r ${a.dist_ma >= 0 ? 'up' : 'down'}`}>{signedPct(a.dist_ma, 1)}</td>
+                    <td className="r">
+                      {a.premium != null ? signedPct(a.premium, 1) : '-'}
+                    </td>
+                    <td className="r">
+                      <Chip text={chip.text} level={chip.level} />
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
         <p className="hint">
-          A 股资产看沪深300 的 200 日线；标普500 看自己的 200 日线。冠军 12M 涨幅需 ≥
-          {(meta.params.min_trend * 100).toFixed(0)}%，否则不参与轮动。
+          每宏观分组最多入选 1 只，按 252 日涨幅（需 &gt;{(meta.params.min_trend * 100).toFixed(0)}%）取 Top {meta.params.top_k ?? 2}；
+          跨境与商品 ETF 叠加 T-2 单位净值溢价门控（未持仓 &gt;3% 禁新买，已持仓 &gt;7% 止盈）。
         </p>
-        {latest.qdii && qdiiMeta && (
+        {alerts.length > 0 && (
           <p className="hint">
-            标普500 参考溢价（T-2净值{latest.qdii.nav_date ? ` · ${latest.qdii.nav_date}` : ''}）：
-            <strong>
-              {latest.qdii.premium != null ? signedPct(latest.qdii.premium, 2) : 'N/A'}
-            </strong>{' '}
-            <Chip text={qdiiMeta.text} level={qdiiMeta.level} />（未持仓 &gt;3% 禁新买，已持仓 &gt;7% 止盈）
+            本期溢价提示：
+            {alerts
+              .filter((x) => x.premium != null)
+              .map((x) => `${x.name ?? x.code} ${signedPct(x.premium as number, 2)}`)
+              .join('、')}
           </p>
         )}
       </section>
@@ -135,7 +141,7 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
         </div>
         <div>
           <span>频率</span>
-          <strong>每周四 · 无缓冲带</strong>
+          <strong>每周四 · Top 2</strong>
         </div>
       </section>
 
@@ -144,7 +150,7 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
       )}
 
       <section className="card muted-card">
-        <h2>长期基准</h2>
+        <h2>长期基准（C3 多国宽基）</h2>
         <div className="kv">
           <div>
             <span>年化</span>
@@ -160,7 +166,7 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
           </div>
         </div>
         <p className="hint">
-          {meta.expected.start} 起的周频回测，含 0.05% 单边成本。样本内结果，实盘预期需打折。
+          {meta.expected.start} 起的周四周频回测，含 0.05% 单边成本。样本内结果，实盘预期需打折。
         </p>
       </section>
     </>
