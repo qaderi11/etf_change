@@ -1,6 +1,6 @@
 {
   "asof": "2026-12-11",
-  "generated_at": "2026-12-12T18:19:58+08:00",
+  "generated_at": "2026-12-12T18:44:18+08:00",
   "gate": {
     "open": false,
     "index": "沪深300",
@@ -366,10 +366,10 @@
     }
   ],
   "weights": {
-    "518880": 0.2012,
-    "159981": 0.1356,
-    "512890": 0.3974,
-    "511260": 0.2658
+    "159981": 0.1396,
+    "518880": 0.1762,
+    "512890": 0.4114,
+    "511260": 0.2728
   },
   "raw_weights": {
     "518880": 0.2,
@@ -378,10 +378,10 @@
     "511260": 0.2618
   },
   "prev_weights": {
-    "518880": 0.2012,
-    "511260": 0.2658,
-    "159981": 0.1356,
-    "512890": 0.3974
+    "518880": 0.1762,
+    "511260": 0.2728,
+    "159981": 0.1396,
+    "512890": 0.4114
   },
   "rebalance": {
     "band": 0.05,
@@ -390,9 +390,9 @@
       {
         "code": "512890",
         "name": "红利低波",
-        "prev_weight": 0.3974,
+        "prev_weight": 0.4114,
         "raw_target": 0.4,
-        "target_weight": 0.3974,
+        "target_weight": 0.4114,
         "delta": 0.0,
         "action": "hold_band",
         "label": "带内不动"
@@ -400,9 +400,9 @@
       {
         "code": "518880",
         "name": "黄金ETF",
-        "prev_weight": 0.2012,
+        "prev_weight": 0.1762,
         "raw_target": 0.2,
-        "target_weight": 0.2012,
+        "target_weight": 0.1762,
         "delta": 0.0,
         "action": "hold_band",
         "label": "带内不动"
@@ -410,9 +410,9 @@
       {
         "code": "159981",
         "name": "能化期货",
-        "prev_weight": 0.1356,
+        "prev_weight": 0.1396,
         "raw_target": 0.1382,
-        "target_weight": 0.1356,
+        "target_weight": 0.1396,
         "delta": 0.0,
         "action": "hold_band",
         "label": "带内不动"
@@ -420,10 +420,10 @@
       {
         "code": "511260",
         "name": "十年国债",
-        "prev_weight": 0.2658,
+        "prev_weight": 0.2728,
         "raw_target": 0.2618,
-        "target_weight": 0.2658,
-        "delta": 0.0,
+        "target_weight": 0.2728,
+        "delta": -0.0,
         "action": "hold",
         "label": "保持不变"
       }
