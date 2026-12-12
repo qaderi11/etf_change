@@ -63,6 +63,7 @@ BOND_10Y = "511260"
 BOND = BOND_10Y
 BOND_10Y_SWITCH_DAYS = 20
 GOLD = "518880"
+DIV_INDEP_CODE = "512890"
 ALL_CODES: list[str] = POOL + [BOND_5Y, BOND_10Y]
 
 TOP_K = 2
@@ -74,7 +75,7 @@ GOLD_SLEEVE = 0.20
 GOLD_TOTAL_CAP = 0.45
 EQUITY_SLEEVE = 0.80
 MIN_TREND = 0.03
-BAND = 0.0
+BAND = 0.05  # 已有持仓变动 < 5% 保持原仓位不动，差额由国债锚吸收
 PIT_MIN_LISTED_DAYS = 260
 PIT_AVG_AMOUNT_WINDOW = 20
 PIT_MIN_AVG_AMOUNT = 20_000_000.0
@@ -280,7 +281,7 @@ def compute_signal(
         ma200 = float(s.iloc[-GATE_MA:].mean())
         ret12 = float(latest / float(s.iloc[-LOOKBACK - 1]) - 1.0)
         vol63 = _ann_vol(s, VOL_WINDOW)
-        ma_ok = a_share_on if grp == "G1_ASHARE" else bool(latest > ma200)
+        ma_ok = a_share_on if (grp == "G1_ASHARE" and c != DIV_INDEP_CODE) else bool(latest > ma200)
         trend_ok = bool(np.isfinite(ret12) and ret12 > MIN_TREND)
         eligible = bool(pit_ok and ma_ok and (not qdii_blocked) and trend_ok)
 
@@ -373,6 +374,75 @@ def compute_signal(
     }
 
 
+def apply_no_trade_band(
+    target_weights: dict[str, float],
+    prev_weights: dict[str, float],
+    bond_code: str,
+    band: float = BAND,
+) -> tuple[dict[str, float], list[dict]]:
+    """对非新开仓、非清仓的已有非国债持仓施加交易带死区，并输出逐笔调仓指令。"""
+    bond_set = {BOND_5Y, BOND_10Y}
+    raw_t = {c: float(v) for c, v in target_weights.items() if v > 1e-8}
+    prev_w = {c: float(v) for c, v in prev_weights.items() if v > 1e-8}
+
+    eff_w: dict[str, float] = {}
+    band_held: set[str] = set()
+    for c in set(raw_t) | set(prev_w):
+        if c in bond_set:
+            continue
+        cw = prev_w.get(c, 0.0)
+        tw = raw_t.get(c, 0.0)
+        if band > 0 and cw > 1e-6 and tw > 1e-6 and abs(tw - cw) < band:
+            eff_w[c] = cw
+            band_held.add(c)
+        elif tw > 1e-8:
+            eff_w[c] = tw
+
+    non_bond_sum = sum(eff_w.values())
+    if non_bond_sum > 1.0:
+        eff_w = {k: v / non_bond_sum for k, v in eff_w.items()}
+        non_bond_sum = 1.0
+    bond_rem = max(0.0, 1.0 - non_bond_sum)
+    if bond_rem > 1e-8:
+        eff_w[bond_code] = bond_rem
+
+    actions: list[dict] = []
+    order_rank = {"sell_all": 0, "sell": 1, "buy_new": 2, "buy": 3, "hold_band": 4, "hold": 5}
+    for c in sorted(set(eff_w) | set(prev_w) | set(raw_t)):
+        cw = prev_w.get(c, 0.0)
+        tw = eff_w.get(c, 0.0)
+        rt = raw_t.get(c, 0.0)
+        delta = tw - cw
+        if cw <= 1e-6 and tw <= 1e-6:
+            continue
+        if c in band_held:
+            act, label = "hold_band", "带内不动"
+        elif cw > 1e-6 and tw <= 1e-6:
+            act, label = "sell_all", "清仓卖出"
+        elif cw <= 1e-6 and tw > 1e-6:
+            act, label = "buy_new", "新建买入"
+        elif delta >= 0.005:
+            act, label = "buy", "加仓"
+        elif delta <= -0.005:
+            act, label = "sell", "减仓"
+        else:
+            act, label = "hold", "保持不变"
+
+        actions.append({
+            "code": c,
+            "name": NAMES.get(c, c),
+            "prev_weight": round(cw, 4),
+            "raw_target": round(rt, 4),
+            "target_weight": round(tw, 4),
+            "delta": round(delta, 4),
+            "action": act,
+            "label": label,
+        })
+
+    actions.sort(key=lambda x: (order_rank.get(x["action"], 9), -abs(x["delta"]), -x["target_weight"]))
+    return eff_w, actions
+
+
 def make_c3_weight_fn(market: FastC3Market):
     """构造带持仓状态追踪的 C3 权重回调（每次回测需创建新实例）。"""
     state: dict[str, set[str]] = {"held": set()}
@@ -394,7 +464,11 @@ def load_c3_market() -> tuple[FastC3Market, pd.DataFrame]:
     return market, open_
 
 
-def print_signal(sig: dict) -> None:
+def print_signal(
+    sig: dict,
+    eff_weights: dict[str, float] | None = None,
+    actions: list[dict] | None = None,
+) -> None:
     print(f"\nC3 多国宽基信号日：{pd.Timestamp(sig['asof']).date()}")
     print("-" * 100)
     print(f"{'分组':<6}{'代码':<8}{'名称':<8}{'收盘':>8}{'12M':>8}{'63日波':>8}{'距200线':>9}{'溢价(T-2)':>10}{'状态':>10}")
@@ -419,12 +493,17 @@ def print_signal(sig: dict) -> None:
         cl = f"{s['close']:.3f}" if pd.notna(s["close"]) else "-"
         print(f"{s['group_label']:<6}{c:<8}{s['name']:<8}{cl:>8}{r12:>8}{v63:>8}{dma:>9}{prem_str:>10}{st_str:>10}")
     print("-" * 100)
-    print(f"沪深300 > 200日线：{'是' if sig['a_share_on'] else '否'}　防守锚：{NAMES[sig['bond_code']]}({sig['bond_code']})")
+    print(f"沪深300 > 200日线：{'是' if sig['a_share_on'] else '否'}（红利低波看自身200日线）　防守锚：{NAMES[sig['bond_code']]}({sig['bond_code']})")
     print(f"结论：{sig['reason']}")
-    print("\n目标仓位：")
-    for c, w in sorted(sig["weights"].items(), key=lambda kv: -kv[1]):
+    show_w = eff_weights if eff_weights is not None else sig["weights"]
+    print("\n目标仓位（经 5% 死区过滤）：")
+    for c, w in sorted(show_w.items(), key=lambda kv: -kv[1]):
         if w > 0.001:
             print(f"  {NAMES.get(c, c):<8}({c})  {w:>6.1%}")
+    if actions is not None:
+        print(f"\n本周调仓指令（相对上周仓位，死区 {BAND:.0%}）：")
+        for a in actions:
+            print(f"  [{a['label']}] {a['name']}({a['code']}): {a['delta']:+.1%} ({a['prev_weight']:.1%} -> {a['target_weight']:.1%}, 模型原目标 {a['raw_target']:.1%})")
 
 
 def check() -> None:
@@ -436,9 +515,9 @@ def check() -> None:
     res = bt.run(make_c3_weight_fn(market), start="2015-01-12", signal_dates=weekly, band=BAND)
     s = res.stats()
     print(
-        f"C3 周四周频 2015-01 ~ {res.nav.index[-1].date()}  年化 {s['年化收益']:.2%}  "
+        f"C3 v3.1 周四周频 2015-01 ~ {res.nav.index[-1].date()}  年化 {s['年化收益']:.2%}  "
         f"波动 {s['年化波动']:.2%}  夏普 {s['夏普']:.2f}  最大回撤 {s['最大回撤']:.2%}  "
-        f"卡玛 {s['卡玛']:.2f}（单边 0.05%，无交易带 {BAND:.0%}）"
+        f"卡玛 {s['卡玛']:.2f}（单边 0.05%，交易带 {BAND:.0%}）"
     )
 
 
@@ -459,16 +538,21 @@ def main() -> None:
         weekly = weekly_signal_dates(market.close.index, target_weekday=TARGET_WEEKDAY)
         bt = Backtester(market.close, open_, cost=0.0005, min_history=20)
         res = bt.run(make_c3_weight_fn(market), start="2015-01-12", signal_dates=weekly, band=BAND)
-        prev_held = {c for c in POOL if not res.weights.empty and float(res.weights.iloc[-1].get(c, 0.0)) > 1e-6}
-        # 黄金底仓 20% 常驻，只有进攻仓位（> 20.5%）才算已持黄金进攻槽；其余资产 >0 即算持仓
-        if GOLD in prev_held and float(res.weights.iloc[-1].get(GOLD, 0.0)) <= GOLD_SLEEVE + 0.005:
+        prev_weights = (
+            {c: float(v) for c, v in res.weights.iloc[-1].items() if pd.notna(v) and float(v) > 1e-6}
+            if not res.weights.empty
+            else {}
+        )
+        prev_held = {c for c in POOL if prev_weights.get(c, 0.0) > 1e-6}
+        if GOLD in prev_held and prev_weights.get(GOLD, 0.0) <= GOLD_SLEEVE + 0.005:
             prev_held.discard(GOLD)
         sig = compute_signal(
             market,
             pd.Timestamp(args.asof) if args.asof else None,
             prev_held_offense=prev_held,
         )
-        print_signal(sig)
+        eff_w, actions = apply_no_trade_band(sig["weights"], prev_weights, sig["bond_code"], band=BAND)
+        print_signal(sig, eff_w, actions)
         return
     ap.print_help()
 

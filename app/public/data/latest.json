@@ -1,6 +1,6 @@
 {
   "asof": "2026-12-11",
-  "generated_at": "2026-12-12T17:44:38+08:00",
+  "generated_at": "2026-12-12T18:19:58+08:00",
   "gate": {
     "open": false,
     "index": "沪深300",
@@ -21,8 +21,8 @@
       "pit_ok": true,
       "premium": null,
       "prem_status": "not_applicable",
-      "eligible": false,
-      "selected": false
+      "eligible": true,
+      "selected": true
     },
     {
       "code": "510300",
@@ -234,11 +234,12 @@
     }
   ],
   "leaders": [
-    "159981"
+    "159981",
+    "512890"
   ],
   "leader": "159981",
-  "leader_name": "能化期货",
-  "equity": 0.1382,
+  "leader_name": "能化期货 + 红利低波",
+  "equity": 0.5382,
   "bond": "511260",
   "qdii_alerts": [
     {
@@ -365,9 +366,68 @@
     }
   ],
   "weights": {
+    "518880": 0.2012,
+    "159981": 0.1356,
+    "512890": 0.3974,
+    "511260": 0.2658
+  },
+  "raw_weights": {
     "518880": 0.2,
     "159981": 0.1382,
-    "511260": 0.6618
+    "512890": 0.4,
+    "511260": 0.2618
   },
-  "reason": "跨组精选 Top 1：能化期货(商品，12M +49.8%，波动 34.7% → 14%)；余仓配十年国债 66%；溢价拦截：标普500(+9.8%)、豆粕期货(+4.7%)"
+  "prev_weights": {
+    "518880": 0.2012,
+    "511260": 0.2658,
+    "159981": 0.1356,
+    "512890": 0.3974
+  },
+  "rebalance": {
+    "band": 0.05,
+    "has_trades": false,
+    "actions": [
+      {
+        "code": "512890",
+        "name": "红利低波",
+        "prev_weight": 0.3974,
+        "raw_target": 0.4,
+        "target_weight": 0.3974,
+        "delta": 0.0,
+        "action": "hold_band",
+        "label": "带内不动"
+      },
+      {
+        "code": "518880",
+        "name": "黄金ETF",
+        "prev_weight": 0.2012,
+        "raw_target": 0.2,
+        "target_weight": 0.2012,
+        "delta": 0.0,
+        "action": "hold_band",
+        "label": "带内不动"
+      },
+      {
+        "code": "159981",
+        "name": "能化期货",
+        "prev_weight": 0.1356,
+        "raw_target": 0.1382,
+        "target_weight": 0.1356,
+        "delta": 0.0,
+        "action": "hold_band",
+        "label": "带内不动"
+      },
+      {
+        "code": "511260",
+        "name": "十年国债",
+        "prev_weight": 0.2658,
+        "raw_target": 0.2618,
+        "target_weight": 0.2658,
+        "delta": 0.0,
+        "action": "hold",
+        "label": "保持不变"
+      }
+    ]
+  },
+  "reason": "跨组精选 Top 2：能化期货(商品，12M +49.8%，波动 34.7% → 14%) + 红利低波(A股，12M +3.3%，波动 11.9% → 40%)；余仓配十年国债 26%；溢价拦截：标普500(+9.8%)、豆粕期货(+4.7%)"
 }

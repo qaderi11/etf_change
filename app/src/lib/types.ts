@@ -33,6 +33,23 @@ export interface QdiiItem {
   nav_date?: string | null
 }
 
+export interface RebalanceAction {
+  code: string
+  name: string
+  prev_weight: number
+  raw_target: number
+  target_weight: number
+  delta: number
+  action: string
+  label: string
+}
+
+export interface RebalanceInfo {
+  band: number
+  has_trades: boolean
+  actions: RebalanceAction[]
+}
+
 export interface Latest {
   asof: string
   generated_at: string
@@ -46,6 +63,9 @@ export interface Latest {
   qdii_alerts?: QdiiItem[]
   qdii_list?: QdiiItem[]
   weights: Record<string, number>
+  raw_weights?: Record<string, number>
+  prev_weights?: Record<string, number>
+  rebalance?: RebalanceInfo
   reason: string
 }
 
@@ -89,6 +109,7 @@ export interface Meta {
     top_k?: number
     lookback: number
     gate_ma: number
+    div_indep_ma?: boolean
     vol_window: number
     vol_target: number
     gold_sleeve: number

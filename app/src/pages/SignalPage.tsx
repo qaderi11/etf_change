@@ -11,6 +11,13 @@ const assetStatusChip = (a: AssetStat): { text: string; level: 'good' | 'warn' |
   return { text: '不合格', level: 'neutral' }
 }
 
+const actionChipLevel = (action: string): 'good' | 'warn' | 'bad' | 'neutral' => {
+  if (action === 'buy_new' || action === 'buy') return 'good'
+  if (action === 'sell_all') return 'bad'
+  if (action === 'sell' || action === 'hold_band') return 'warn'
+  return 'neutral'
+}
+
 export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
   const entries = Object.entries(latest.weights).sort((a, b) => b[1] - a[1])
   const staleDays = Math.floor((Date.now() - new Date(`${latest.asof}T15:00:00+08:00`).getTime()) / 86400000)
@@ -50,6 +57,57 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
         <p className="reason">{latest.reason}</p>
       </section>
 
+      {latest.rebalance && (
+        <section className="card">
+          <div className="hero-head">
+            <h2>本周调仓指令</h2>
+            <Chip
+              text={latest.rebalance.has_trades ? '需调仓' : '无需调仓'}
+              level={latest.rebalance.has_trades ? 'warn' : 'good'}
+            />
+          </div>
+          {!latest.rebalance.has_trades && (
+            <p className="hint" style={{ marginBottom: 8 }}>
+              所有持仓变动均在 {(latest.rebalance.band * 100).toFixed(0)}% 死区内或与上周一致，本周可维持不动。
+            </p>
+          )}
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>操作</th>
+                  <th>资产</th>
+                  <th className="r">原 → 新</th>
+                  <th className="r">变动</th>
+                </tr>
+              </thead>
+              <tbody>
+                {latest.rebalance.actions.map((act) => (
+                  <tr key={act.code} className={act.action.startsWith('hold') ? 'dim' : ''}>
+                    <td>
+                      <Chip text={act.label} level={actionChipLevel(act.action)} />
+                    </td>
+                    <td>
+                      <span className="dot" style={{ background: assetColor(act.code) }} />
+                      {act.name}
+                    </td>
+                    <td className="r">
+                      {pct(act.prev_weight, 1)} → {pct(act.target_weight, 1)}
+                    </td>
+                    <td className={`r ${act.delta > 0.004 ? 'up' : act.delta < -0.004 ? 'down' : ''}`}>
+                      {signedPct(act.delta, 1)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="hint">
+            相对上周策略持仓（非新开仓/非清仓仓位变动 &lt;{(latest.rebalance.band * 100).toFixed(0)}% 时保持不动，差额由国债锚吸收）。
+          </p>
+        </section>
+      )}
+
       <section className="card">
         <h2>A 股大盘闸门</h2>
         <div className="kv">
@@ -70,8 +128,8 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
         </div>
         <p className="hint">
           {latest.gate.open
-            ? '沪深300 在 200 日均线上方，A 股分组（红利低波/沪深300/创业板/中证1000）有资格参与轮动。'
-            : '沪深300 跌破 200 日均线，A 股分组暂停；港股、美股、欧日、商品与黄金仍独立按各自 200 日线参与跨市场轮动。'}
+            ? '沪深300 在 200 日均线上方，A 股进攻宽基（沪深300/创业板/中证1000）及红利低波均有资格参与轮动。'
+            : '沪深300 跌破 200 日均线，A 股进攻宽基暂停；红利低波（看自身200日线）及港股、美股、欧日、商品、黄金仍独立参与跨市场轮动。'}
         </p>
       </section>
 
@@ -141,7 +199,7 @@ export function SignalPage({ latest, meta }: { latest: Latest; meta: Meta }) {
         </div>
         <div>
           <span>频率</span>
-          <strong>每周四 · Top 2</strong>
+          <strong>每周四 · 5% 死区</strong>
         </div>
       </section>
 

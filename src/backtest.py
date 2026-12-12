@@ -127,6 +127,8 @@ class Backtester:
         signal_dates: pd.DatetimeIndex | None = None,
         exec_lag: int = 1,
         band: float = 0.0,
+        band_bond_codes: tuple[str, ...] = ("511260", "511010"),
+        band_strict_non_exit_entry: bool = True,
     ) -> Result:
         """weight_fn(signal_date, close_upto_signal) -> {code: weight}
 
@@ -181,13 +183,40 @@ class Backtester:
 
             # 3) 按无交易带决定每条腿的目标市值
             tgt_vals = {}
-            for code in set(w) | set(cur_vals):
-                cur_w = cur_vals.get(code, 0.0) / cur_val if cur_val > 0 else 0.0
-                tgt_w = w.get(code, 0.0)
-                if band > 0 and abs(tgt_w - cur_w) <= band:
-                    tgt_vals[code] = cur_vals.get(code, 0.0)
-                else:
-                    tgt_vals[code] = tgt_w * cur_val
+            if band > 0 and band_strict_non_exit_entry:
+                bond_c = next((b for b in band_bond_codes if w.get(b, 0.0) > 1e-8), None)
+                if bond_c is None:
+                    bond_c = next(
+                        (b for b in band_bond_codes if b in self.close.columns and len(self.close.loc[:sig_d, b].dropna()) >= self.min_history),
+                        None,
+                    )
+                eff_w: dict[str, float] = {}
+                for code in set(w) | set(cur_vals):
+                    if code in band_bond_codes:
+                        continue
+                    cur_w = cur_vals.get(code, 0.0) / cur_val if cur_val > 0 else 0.0
+                    tgt_w = w.get(code, 0.0)
+                    # 仅对非新开仓、非清仓的已有非国债持仓生效；差额由国债锚吸收
+                    if cur_w > 1e-6 and tgt_w > 1e-6 and abs(tgt_w - cur_w) < band:
+                        eff_w[code] = cur_w
+                    elif tgt_w > 1e-8:
+                        eff_w[code] = tgt_w
+                non_bond_sum = sum(eff_w.values())
+                if non_bond_sum > 1.0:
+                    eff_w = {k: v / non_bond_sum for k, v in eff_w.items()}
+                    non_bond_sum = 1.0
+                if bond_c is not None and 1.0 - non_bond_sum > 1e-8:
+                    eff_w[bond_c] = max(0.0, 1.0 - non_bond_sum)
+                for code in set(eff_w) | set(cur_vals):
+                    tgt_vals[code] = eff_w.get(code, 0.0) * cur_val
+            else:
+                for code in set(w) | set(cur_vals):
+                    cur_w = cur_vals.get(code, 0.0) / cur_val if cur_val > 0 else 0.0
+                    tgt_w = w.get(code, 0.0)
+                    if band > 0 and abs(tgt_w - cur_w) <= band:
+                        tgt_vals[code] = cur_vals.get(code, 0.0)
+                    else:
+                        tgt_vals[code] = tgt_w * cur_val
 
             traded = sum(abs(tgt_vals[c] - cur_vals.get(c, 0.0)) for c in tgt_vals)
             fee = traded * self.cost

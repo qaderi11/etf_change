@@ -77,7 +77,7 @@ def make_chart(rows):
         values = [(row[key] / base - 1) * 100 if row.get(key) is not None else float("nan") for row in rows]
         ax.plot(dates, values, label=label, color=color, linewidth=1.8)
     ax.axhline(0, color="#aaa", linewidth=.7)
-    ax.set_title("52-week cumulative return (C3 Multi-Country)")
+    ax.set_title("52-week cumulative return (C3 v3.1 Multi-Country)")
     ax.set_ylabel("Return (%)")
     ax.grid(alpha=.2)
     ax.legend(loc="best", fontsize=8)
@@ -88,6 +88,41 @@ def make_chart(rows):
     return output.getvalue()
 
 
+def _format_rebalance_block(signal: dict) -> str:
+    reb = signal.get("rebalance")
+    if not isinstance(reb, dict):
+        return ""
+    band = reb.get("band", 0.05)
+    actions = reb.get("actions") or []
+    trade_lines = []
+    band_lines = []
+    for a in actions:
+        act = a.get("action")
+        code = a.get("code", "")
+        name = a.get("name") or NAMES.get(code, code)
+        prev_w = float(a.get("prev_weight", 0.0))
+        tgt_w = float(a.get("target_weight", 0.0))
+        raw_t = float(a.get("raw_target", tgt_w))
+        delta = float(a.get("delta", tgt_w - prev_w))
+        if act in ("sell_all", "sell", "buy_new", "buy"):
+            trade_lines.append(
+                f"  【{a.get('label', act)}】{name}（{code}）：{delta:+.1%}（{prev_w:.1%} → {tgt_w:.1%}）"
+            )
+        elif act == "hold_band":
+            band_lines.append(
+                f"  【带内不动】{name}（{code}）：维持 {tgt_w:.1%}（模型目标 {raw_t:.1%}，变动 < {band:.0%}）"
+            )
+    lines = [f"本周调仓指令（相对上周策略仓位，{band:.0%} 调仓死区）："]
+    if trade_lines:
+        lines.extend(trade_lines)
+        lines.extend(band_lines)
+    else:
+        lines.append("  本周无需调仓（所有持仓变动均在 5% 死区内或与上周一致）。")
+        lines.extend(band_lines)
+    lines.append("  注：以上基于上周策略持仓测算；若实际账户持仓略有偏差，按「目标仓位 − 账户当前持仓」执行。")
+    return "\n\n" + "\n".join(lines)
+
+
 def format_email_content(signal: dict, nav: list, meta: dict) -> tuple[str, str, dict | None]:
     """Render email subject, plain-text body, and trailing 52-week evaluation."""
     result = evaluate(nav, meta["expected"])
@@ -96,6 +131,7 @@ def format_email_content(signal: dict, nav: list, meta: dict) -> tuple[str, str,
         for code, weight in sorted(signal["weights"].items(), key=lambda kv: -kv[1])
         if weight > 0
     )
+    rebalance_block = _format_rebalance_block(signal)
 
     qdii_block = ""
     alerts = signal.get("qdii_alerts") or []
@@ -124,11 +160,12 @@ def format_email_content(signal: dict, nav: list, meta: dict) -> tuple[str, str,
 
     subject = f"ETF 轮动周报 (C3多国宽基) | 信号日期 {signal['asof']}"
     body = (
-        f"ETF 轮动每周信号（C3 多国宽基 Top 2 + 黄金双角色）\n\n"
+        f"ETF 轮动每周信号（C3 v3.1 多国宽基 Top 2 + 黄金双角色 + 5%死区）\n\n"
         f"行情截止：{signal['asof']}\n"
         f"信号生成：{signal['generated_at']}\n"
         f"执行节奏：每周四收盘后生成信号，次一交易日（周五）开盘执行。\n\n"
-        f"目标仓位：\n{allocations}\n\n"
+        f"目标仓位（经 5% 死区过滤）：\n{allocations}"
+        f"{rebalance_block}\n\n"
         f"信号说明：{signal['reason']}{qdii_block}\n\n"
         f"{assessment}\n\n"
         "查看应用：https://qaderi11.github.io/etf_change/\n\n"

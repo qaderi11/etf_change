@@ -12,8 +12,8 @@ export function RulesPage({ meta }: { meta: Meta }) {
             <strong>PIT 动态入池与均线闸门</strong>
             <p>
               覆盖 6 大正交宏观分组（A股 4 只、港股 2 只、美股 2 只、德/日 2 只、大宗商品 3 只、黄金 1 只），
-              须满足上市满 {p.pit_min_days ?? 260} 个交易日且近 20 日日均成交额 ≥ 2,000 万元；A 股分组统一看沪深300
-              站上 200 日线，其余分组各自独立看 200 日线。
+              须满足上市满 {p.pit_min_days ?? 260} 个交易日且近 20 日日均成交额 ≥ 2,000 万元；A 股进攻宽基
+              （沪深300/创业板/中证1000）看沪深300 站上 200 日线，红利低波（512890）与其余 5 大分组均独立看自身 200 日线。
             </p>
           </li>
           <li>
@@ -33,10 +33,10 @@ export function RulesPage({ meta }: { meta: Meta }) {
             </p>
           </li>
           <li>
-            <strong>国债锚与周四执行</strong>
+            <strong>5% 调仓死区与周四执行</strong>
             <p>
-              其余空余仓位全部配置十年国债（511260 上市满 20 日后由五年国债 511010 无缝切换）。每周四收盘后生成信号，
-              次一交易日（周五）开盘执行。
+              对已有持仓的非新开仓、非清仓腿，若目标仓位与当前仓位之差 &lt; {pct(meta.band ?? 0.05, 0)}，保持原仓位不动，
+              差额自动由十年国债（511260）吸收以降低无效换手。每周四收盘后生成信号，次一交易日（周五）开盘执行。
             </p>
           </li>
         </ol>
@@ -76,6 +76,10 @@ export function RulesPage({ meta }: { meta: Meta }) {
           <div>
             <span>溢价门控</span>
             <strong>&gt;3% 禁买 / &gt;7% 止盈</strong>
+          </div>
+          <div>
+            <span>调仓死区</span>
+            <strong>{pct(meta.band ?? 0.05, 0)}</strong>
           </div>
           <div>
             <span>成本假设</span>
