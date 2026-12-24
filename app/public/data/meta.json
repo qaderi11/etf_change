@@ -39,13 +39,13 @@
     "signal_weekday": "THU"
   },
   "expected": {
-    "cagr": 0.098,
-    "vol": 0.0905,
-    "sharpe": 0.896,
+    "cagr": 0.0973,
+    "vol": 0.0904,
+    "sharpe": 0.889,
     "mdd": -0.122,
-    "calmar": 0.803,
+    "calmar": 0.798,
     "start": "2015-01-16",
-    "end": "2026-12-17"
+    "end": "2026-12-24"
   },
   "yearly": [
     {
@@ -90,93 +90,93 @@
     },
     {
       "year": 2026,
-      "ret": 0.0891
+      "ret": 0.083
     }
   ],
   "validation": {
     "start_sensitivity": [
       {
         "start": 2015,
-        "cagr": 0.0997,
+        "cagr": 0.099,
         "sharpe": 0.91,
         "mdd": -0.122
       },
       {
         "start": 2016,
-        "cagr": 0.1037,
-        "sharpe": 0.95,
+        "cagr": 0.1029,
+        "sharpe": 0.94,
         "mdd": -0.122
       },
       {
         "start": 2017,
-        "cagr": 0.1109,
+        "cagr": 0.1101,
         "sharpe": 1.0,
         "mdd": -0.122
       },
       {
         "start": 2018,
-        "cagr": 0.1059,
-        "sharpe": 0.94,
+        "cagr": 0.1049,
+        "sharpe": 0.93,
         "mdd": -0.121
       },
       {
         "start": 2019,
-        "cagr": 0.1265,
-        "sharpe": 1.12,
-        "mdd": -0.1071
-      },
-      {
-        "start": 2020,
-        "cagr": 0.1284,
+        "cagr": 0.1254,
         "sharpe": 1.11,
         "mdd": -0.1071
       },
       {
+        "start": 2020,
+        "cagr": 0.1271,
+        "sharpe": 1.1,
+        "mdd": -0.1071
+      },
+      {
         "start": 2021,
-        "cagr": 0.1167,
-        "sharpe": 1.02,
+        "cagr": 0.1152,
+        "sharpe": 1.01,
         "mdd": -0.1071
       },
       {
         "start": 2022,
-        "cagr": 0.134,
-        "sharpe": 1.16,
+        "cagr": 0.1321,
+        "sharpe": 1.14,
         "mdd": -0.1071
       }
     ],
     "frequency": [
       {
         "freq": "周(周四)",
-        "cagr": 0.098,
-        "sharpe": 0.9,
+        "cagr": 0.0973,
+        "sharpe": 0.89,
         "mdd": -0.122,
-        "cost": 0.0966
+        "cost": 0.0978
       },
       {
         "freq": "月",
-        "cagr": 0.0942,
-        "sharpe": 0.84,
+        "cagr": 0.0936,
+        "sharpe": 0.83,
         "mdd": -0.1162,
         "cost": 0.0369
       },
       {
         "freq": "季",
-        "cagr": 0.0874,
-        "sharpe": 0.74,
+        "cagr": 0.0869,
+        "sharpe": 0.73,
         "mdd": -0.16,
         "cost": 0.0193
       },
       {
         "freq": "半年",
-        "cagr": 0.0955,
-        "sharpe": 0.77,
+        "cagr": 0.0945,
+        "sharpe": 0.76,
         "mdd": -0.1944,
         "cost": 0.0126
       }
     ],
-    "t_stat_vs_ew": 0.45,
-    "excess_vs_ew": 0.0009,
+    "t_stat_vs_ew": 0.4,
+    "excess_vs_ew": 0.0008,
     "note": "C3 v3.1 多国宽基（6组Top2 + 黄金双角色 + 红利低波512890独立200日线 + 5%调仓死区 + 跨境T-2溢价门控 + 十年国债511260），每周四收盘出信号。"
   },
-  "generated_at": "2026-12-17T23:23:09+08:00"
+  "generated_at": "2026-12-24T23:57:15+08:00"
 }
